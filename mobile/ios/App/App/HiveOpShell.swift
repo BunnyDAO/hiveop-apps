@@ -102,10 +102,15 @@ final class HiveOpChannel: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "hiveop"
     let asset: ShellAsset
     private let apple = AppleSignInCoordinator()
+    /// iap-04: non-nil only when the build has a real RevenueCat public key (capability advertised).
+    private let store: StoreBridge?
     /// The window the Apple sheet presents over.
     var anchor: (() -> UIWindow?)?
 
-    init(asset: ShellAsset) { self.asset = asset }
+    init(asset: ShellAsset, store: StoreBridge?) {
+        self.asset = asset
+        self.store = store
+    }
 
     private func originString(_ o: WKSecurityOrigin) -> String {
         let defaultPort = o.protocol == "https" ? 443 : 80
@@ -117,6 +122,16 @@ final class HiveOpChannel: NSObject, WKScriptMessageHandlerWithReply {
         guard message.frameInfo.isMainFrame, originString(message.frameInfo.securityOrigin) == asset.siteOrigin,
               let body = message.body as? [String: Any], let method = body["m"] as? String else {
             replyHandler(nil, "denied")
+            return
+        }
+        if StoreBridge.methods.contains(method) {
+            guard let store = store else { replyHandler(nil, "unknown method"); return }
+            let args = body["a"] as? [String: Any]
+            Task { @MainActor in
+                do { replyHandler(try await store.handle(method, args: args), nil) }
+                catch let e as StoreError { replyHandler(nil, e.message) }
+                catch { replyHandler(nil, "store failed") }
+            }
             return
         }
         switch method {
@@ -207,11 +222,14 @@ class HiveOpViewController: MainViewController {
         // Capacitor swaps in its own content controller after webViewConfiguration(for:), so the
         // bridge goes on the live one. Injected at document start; its own origin guard keeps it
         // off every page but the site.
+        let store = StoreBridge.configuredIfAvailable()
         if let script = asset.bridgeScripts["ios"] {
+            // iap-04: the store-purchase capability is advertised only when the SDK is configured.
+            let source = store == nil ? script : "window.__hiveopStorePurchase=true;" + script
             webView.configuration.userContentController.addUserScript(
-                WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        let channel = HiveOpChannel(asset: asset)
+        let channel = HiveOpChannel(asset: asset, store: store)
         channel.anchor = { [weak self] in self?.view.window }
         webView.configuration.userContentController.addScriptMessageHandler(
             channel, contentWorld: .page, name: HiveOpChannel.name)

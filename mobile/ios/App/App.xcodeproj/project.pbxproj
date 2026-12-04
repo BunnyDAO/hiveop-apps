@@ -22,6 +22,8 @@
 		A6060001000000000000A001 /* AppleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6060002000000000000A001 /* AppleSignIn.swift */; };
 		A3030001000000000000A001 /* HiveOpShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3030002000000000000A001 /* HiveOpShell.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
+		A7070001000000000000A001 /* StoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7070002000000000000A001 /* StoreBridge.swift */; };
+		A7070003000000000000A001 /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = A7070004000000000000A001 /* RevenueCat */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -43,6 +45,7 @@
 		A3030002000000000000A001 /* HiveOpShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiveOpShell.swift; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		A7070002000000000000A001 /* StoreBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -51,6 +54,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				A7070003000000000000A001 /* RevenueCat in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -83,6 +87,7 @@
 				A1001000000000000000A002 /* PushTap.swift */,
 				A1001000000000000000B002 /* UniversalLink.swift */,
 				A6060002000000000000A001 /* AppleSignIn.swift */,
+				A7070002000000000000A001 /* StoreBridge.swift */,
 				A1001000000000000000A003 /* App.entitlements */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -115,6 +120,7 @@
 			name = App;
 			packageProductDependencies = (
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
+				A7070004000000000000A001 /* RevenueCat */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -147,6 +153,7 @@
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
+				A7070005000000000000A001 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -186,6 +193,7 @@
 				A1001000000000000000A001 /* PushTap.swift in Sources */,
 				A1001000000000000000B001 /* UniversalLink.swift in Sources */,
 				A6060001000000000000A001 /* AppleSignIn.swift in Sources */,
+				A7070001000000000000A001 /* StoreBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -328,6 +336,7 @@
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
+				REVENUECAT_PUBLIC_KEY = appl_PLACEHOLDER;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -351,6 +360,7 @@
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
+				REVENUECAT_PUBLIC_KEY = appl_PLACEHOLDER;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -396,7 +406,23 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		A7070005000000000000A001 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/RevenueCat/purchases-ios-spm.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.107.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		A7070004000000000000A001 /* RevenueCat */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A7070005000000000000A001 /* XCRemoteSwiftPackageReference "purchases-ios-spm" */;
+			productName = RevenueCat;
+		};
 		4D22ABE82AF431CB00220026 /* CapApp-SPM */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;

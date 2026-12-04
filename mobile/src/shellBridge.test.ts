@@ -30,7 +30,7 @@ describe('buildBridge', () => {
     expect(b.has(undefined as unknown as string)).toBe(false);
   });
   it('launch capabilities include open-sheet, auth-bounce and storefront', () => {
-    expect(BRIDGE_CAPABILITIES).toEqual(['open-sheet', 'auth-bounce', 'storefront', 'push', 'open-settings', 'apple-sign-in']);
+    expect(BRIDGE_CAPABILITIES).toEqual(['open-sheet', 'auth-bounce', 'storefront', 'push', 'open-settings', 'apple-sign-in', 'store-purchase']);
   });
 });
 
@@ -44,7 +44,7 @@ describe('buildBridgeScript', () => {
     const w = run(SITE);
     expect(w.hiveopApp.version).toBe('0.1.0');
     expect(w.hiveopApp.platform).toBe('android');
-    expect(w.hiveopApp.capabilities).toEqual(BRIDGE_CAPABILITIES.filter((c) => c !== 'apple-sign-in')); // Android: web flow
+    expect(w.hiveopApp.capabilities).toEqual(BRIDGE_CAPABILITIES.filter((c) => c !== 'apple-sign-in' && c !== 'store-purchase')); // Android: web flow; no store SDK flag
     expect(w.hiveopApp.has('open-sheet')).toBe(true);
     expect(w.hiveopApp.has('nope')).toBe(false);
   });
@@ -291,5 +291,131 @@ describe('apple-sign-in capability (ph-06)', () => {
     void app.bounce('apple');
     expect(JSON.parse(posted[0]).provider).toBe('apple');
     await expect(app.bounce('twitter')).rejects.toThrow('unknown provider');
+  });
+});
+
+describe('store-purchase capability (iap-04)', () => {
+  type Sent = { m: string; a: any };
+  const flags = { __hiveopStorePurchase: true };
+  const ios = (reply: (m: Sent) => unknown, extra: Record<string, unknown> = flags) => {
+    const sent: Sent[] = [];
+    const web = { webkit: { messageHandlers: { hiveop: { postMessage: (m: Sent) => { sent.push(m); return Promise.resolve(reply(m)); } } } }, ...extra };
+    const script = buildBridgeScript({ siteOrigin: SITE, version: '0.1.0', platform: 'ios' });
+    return { app: (vm(script, SITE, web) as any).hiveopApp, sent };
+  };
+  const android = (reply: (m: any) => { ok: boolean; value?: unknown; error?: string }) => {
+    const sent: any[] = [];
+    const channel: any = {
+      onmessage: null as null | ((e: { data: string }) => void),
+      postMessage(json: string) {
+        const m = JSON.parse(json);
+        sent.push(m);
+        queueMicrotask(() => channel.onmessage?.({ data: JSON.stringify({ id: m.id, ...reply(m) }) }));
+      },
+    };
+    const script = buildBridgeScript({ siteOrigin: SITE, version: '0.1.0', platform: 'android' });
+    return { app: (vm(script, SITE, { hiveopNative: channel, ...flags }) as any).hiveopApp, sent };
+  };
+
+  it('is in the launch capability list', () => {
+    expect(BRIDGE_CAPABILITIES).toContain('store-purchase');
+  });
+
+  it('is advertised only when the native shell says the SDK is configured', () => {
+    const on = ios(() => null).app;
+    expect(on.has('store-purchase')).toBe(true);
+    for (const m of ['storeOfferings', 'storePurchase', 'storeRestore', 'storeManageSubscriptions', 'storeSetUser', 'storeClearUser']) {
+      expect(typeof on[m]).toBe('function');
+    }
+    const off = ios(() => null, {}).app;
+    expect(off.has('store-purchase')).toBe(false);
+    expect(off.capabilities).not.toContain('store-purchase');
+    for (const m of ['storeOfferings', 'storePurchase', 'storeRestore', 'storeManageSubscriptions', 'storeSetUser', 'storeClearUser']) {
+      expect(m in off).toBe(false);
+    }
+  });
+
+  it('storeOfferings returns id, localized price and kind, dropping malformed rows', async () => {
+    const { app, sent } = ios(() => [
+      { id: 'pro_monthly', price: '$19.99', kind: 'subscription' },
+      { id: 'credits_small', price: '4,99 €', kind: 'pack' },
+      { id: 'x', price: '$1', kind: 'gift', extra: 1 },
+      { id: '', price: '$1', kind: 'pack' },
+      { id: 'y', price: 5, kind: 'pack' },
+      null,
+    ]);
+    await expect(app.storeOfferings()).resolves.toEqual([
+      { id: 'pro_monthly', price: '$19.99', kind: 'subscription' },
+      { id: 'credits_small', price: '4,99 €', kind: 'pack' },
+    ]);
+    expect(sent).toEqual([{ m: 'storeOfferings', a: null }]);
+  });
+
+  it('storeOfferings with a non-list reply is an empty list', async () => {
+    await expect(ios(() => null).app.storeOfferings()).resolves.toEqual([]);
+  });
+
+  it.each(['purchased', 'cancelled', 'pending', 'failed'])('storePurchase sends the product id and returns only the outcome %s', async (outcome) => {
+    const { app, sent } = ios(() => ({ outcome, entitlement: 'pro', token: 't' }));
+    await expect(app.storePurchase('pro_monthly')).resolves.toBe(outcome);
+    expect(sent).toEqual([{ m: 'storePurchase', a: { productId: 'pro_monthly' } }]);
+  });
+
+  it('an unrecognised purchase reply is failed, never purchased', async () => {
+    for (const r of [null, 'purchased!', { outcome: 'ok' }, { outcome: 7 }, 'purchased']) {
+      await expect(ios(() => r).app.storePurchase('p')).resolves.toBe('failed');
+    }
+  });
+
+  it('storePurchase refuses a missing product id without calling native', async () => {
+    const { app, sent } = ios(() => ({ outcome: 'purchased' }));
+    for (const bad of ['', '  ', 7, null, undefined, {}]) await expect(app.storePurchase(bad)).rejects.toThrow();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('a native refusal (no user set, store error) rejects', async () => {
+    const send = { ...flags, webkit: { messageHandlers: { hiveop: { postMessage: () => Promise.reject(new Error('no user set')) } } } };
+    const script = buildBridgeScript({ siteOrigin: SITE, version: '0.1.0', platform: 'ios' });
+    const app = (vm(script, SITE, send) as any).hiveopApp;
+    await expect(app.storePurchase('p')).rejects.toThrow('no user set');
+    await expect(app.storeRestore()).rejects.toThrow('no user set');
+  });
+
+  it('storeRestore returns the same outcome shape', async () => {
+    const { app, sent } = ios(() => ({ outcome: 'purchased' }));
+    await expect(app.storeRestore()).resolves.toBe('purchased');
+    expect(sent).toEqual([{ m: 'storeRestore', a: null }]);
+    await expect(ios(() => 'junk').app.storeRestore()).resolves.toBe('failed');
+  });
+
+  it('storeManageSubscriptions resolves with nothing', async () => {
+    const { app, sent } = ios(() => null);
+    await expect(app.storeManageSubscriptions()).resolves.toBeUndefined();
+    expect(sent).toEqual([{ m: 'storeManageSubscriptions', a: null }]);
+  });
+
+  it('storeSetUser sends a non-empty user id; storeClearUser clears', async () => {
+    const { app, sent } = ios(() => null);
+    await app.storeSetUser('user-123');
+    await app.storeClearUser();
+    expect(sent).toEqual([{ m: 'storeSetUser', a: { userId: 'user-123' } }, { m: 'storeClearUser', a: null }]);
+    for (const bad of ['', '  ', 7, null, undefined, 'x'.repeat(257)]) await expect(app.storeSetUser(bad)).rejects.toThrow();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('Android: round-trips through the id-correlated channel, errors reject', async () => {
+    const { app, sent } = android((m) =>
+      m.m === 'storePurchase' ? { ok: false, error: 'no user set' }
+        : m.m === 'storeOfferings' ? { ok: true, value: [{ id: 'a', price: '$1', kind: 'pack' }] }
+        : { ok: true, value: { outcome: 'pending' } });
+    await expect(app.storeOfferings()).resolves.toEqual([{ id: 'a', price: '$1', kind: 'pack' }]);
+    await expect(app.storePurchase('a')).rejects.toThrow('no user set');
+    await expect(app.storeRestore()).resolves.toBe('pending');
+    expect(sent.map((s) => s.m)).toEqual(['storeOfferings', 'storePurchase', 'storeRestore']);
+  });
+
+  it('exposes nothing off the site origin', () => {
+    const script = buildBridgeScript({ siteOrigin: SITE, version: '0.1.0', platform: 'ios' });
+    expect('hiveopApp' in vm(script, 'https://evil.example', flags)).toBe(false);
   });
 });

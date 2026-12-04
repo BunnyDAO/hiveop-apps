@@ -12,12 +12,16 @@ if (keyPropsFile.exists()) { keyPropsFile.withInputStream { keyProps.load(it) } 
 android {
     namespace = "io.hiveop.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId "io.hiveop.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appPkg.build as int
         versionName appPkg.version
+        // iap-04: RevenueCat PUBLIC Google SDK key (goog_...). Not a secret, but supplied per build: -PREVENUECAT_ANDROID_KEY=...,
+        // env REVENUECAT_ANDROID_KEY, or android/key.properties. Without a real key the store-purchase capability is off.
+        buildConfigField "String", "REVENUECAT_ANDROID_KEY", "\"${keyProps['REVENUECAT_ANDROID_KEY'] ?: System.getenv('REVENUECAT_ANDROID_KEY') ?: (project.findProperty('REVENUECAT_ANDROID_KEY') ?: 'goog_PLACEHOLDER')}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -60,6 +64,8 @@ dependencies {
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     // ph-08: read the Play Store country only; the app sells nothing through Play (ADR-0002).
     implementation "com.android.billingclient:billing:8.0.0"
+    // iap-04: RevenueCat sits between Google Play and the HiveOp backend (ADR-0003).
+    implementation "com.revenuecat.purchases:purchases:10.30.7"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:20240303"

@@ -10,7 +10,7 @@ import { PUSH_BRIDGE_JS } from './pushBridge.ts';
 
 export type Platform = 'ios' | 'android';
 
-export const BRIDGE_CAPABILITIES: readonly string[] = ['open-sheet', 'auth-bounce', 'storefront', 'push', 'open-settings', 'apple-sign-in'];
+export const BRIDGE_CAPABILITIES: readonly string[] = ['open-sheet', 'auth-bounce', 'storefront', 'push', 'open-settings', 'apple-sign-in', 'store-purchase'];
 
 export interface Bridge {
   version: string;
@@ -47,7 +47,7 @@ export function buildBridgeScript(opts: { siteOrigin: string; version: string; p
   return `(function(){
   "use strict";
   if (window.location.origin !== ${site} || window.hiveopApp) return;
-  var caps = Object.freeze(${caps}.filter(function (c) { return !(c === "push" && window.__hiveopNoPush === true) && !(c === "apple-sign-in" && ${platform} !== "ios"); }));${PUSH_BRIDGE_JS}
+  var caps = Object.freeze(${caps}.filter(function (c) { return !(c === "push" && window.__hiveopNoPush === true) && !(c === "apple-sign-in" && ${platform} !== "ios") && !(c === "store-purchase" && window.__hiveopStorePurchase !== true); }));${PUSH_BRIDGE_JS}
   var A3 = ${alpha3};
   var pending = {}, seq = 0, listening = false;
   // The native channel, looked up when used (Android installs its object at document start,
@@ -107,6 +107,33 @@ export function buildBridgeScript(opts: { siteOrigin: string; version: string; p
         return { identityToken: r.identityToken, nonce: r.nonce, name: typeof r.name === "string" && r.name ? r.name : null };
       });
     };
+  }
+  // iap-04: the native shell sets window.__hiveopStorePurchase = true before this script only when
+  // the RevenueCat SDK is configured (a public key is in the build). Outcomes only: the site never
+  // reads entitlement from the shell; access changes when the backend has the store event.
+  if (caps.indexOf("store-purchase") !== -1) {
+    var OUTCOMES = ["purchased", "cancelled", "pending", "failed"];
+    var outcomeOf = function (r) { return r && typeof r === "object" && OUTCOMES.indexOf(r.outcome) !== -1 ? r.outcome : "failed"; };
+    var idOk = function (v, max) { return typeof v === "string" && v.trim() !== "" && v.length <= max; };
+    members.storeOfferings = function () {
+      return call("storeOfferings").then(function (r) {
+        if (!Array.isArray(r)) return [];
+        return r.filter(function (p) {
+          return p && idOk(p.id, 256) && typeof p.price === "string" && p.price !== "" && (p.kind === "subscription" || p.kind === "pack");
+        }).map(function (p) { return { id: p.id, price: p.price, kind: p.kind }; });
+      });
+    };
+    members.storePurchase = function (productId) {
+      if (!idOk(productId, 256)) return Promise.reject(new Error("storePurchase takes a product id"));
+      return call("storePurchase", { productId: productId }).then(outcomeOf);
+    };
+    members.storeRestore = function () { return call("storeRestore").then(outcomeOf); };
+    members.storeManageSubscriptions = function () { return call("storeManageSubscriptions").then(function () {}); };
+    members.storeSetUser = function (userId) {
+      if (!idOk(userId, 256)) return Promise.reject(new Error("storeSetUser takes a user id"));
+      return call("storeSetUser", { userId: userId }).then(function () {});
+    };
+    members.storeClearUser = function () { return call("storeClearUser").then(function () {}); };
   }
   var more = pushMembers(window, caps, ${platform});
   for (var k in more) members[k] = more[k];

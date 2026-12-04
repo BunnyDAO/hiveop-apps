@@ -32,21 +32,25 @@ final class HiveOpShell {
     final String oauthApi;
     final List<String> authHosts = new ArrayList<>();
     final String bridgeScript;
+    /** iap-04: non-null only when the build has a real RevenueCat public key (capability advertised). */
+    private final StoreBridge store;
 
-    private HiveOpShell(JSONObject json, boolean pushAvailable) throws Exception {
+    private HiveOpShell(JSONObject json, boolean pushAvailable, boolean storeAvailable) throws Exception {
         siteOrigin = json.getString("siteOrigin");
         oauthApi = json.optString("oauthApi", "https://api.wenrwa.com/api/v1");
         JSONArray hosts = json.getJSONArray("authHosts");
         for (int i = 0; i < hosts.length(); i++) authHosts.add(hosts.getString(i));
         String script = json.getJSONObject("bridgeScripts").getString("android");
         // No Firebase config in this build (google-services.json absent): push is simply unavailable.
-        bridgeScript = pushAvailable ? script : "window.__hiveopNoPush=true;" + script;
+        String withPush = pushAvailable ? script : "window.__hiveopNoPush=true;" + script;
+        store = storeAvailable ? new StoreBridge() : null;
+        bridgeScript = storeAvailable ? "window.__hiveopStorePurchase=true;" + withPush : withPush;
     }
 
     static HiveOpShell load(Context context) {
         try (InputStream in = context.getAssets().open("public/hiveop-shell.json")) {
             byte[] bytes = in.readAllBytes();
-            return new HiveOpShell(new JSONObject(new String(bytes, "UTF-8")), pushConfigured(context));
+            return new HiveOpShell(new JSONObject(new String(bytes, "UTF-8")), pushConfigured(context), StoreBridge.configure(context));
         } catch (Exception e) {
             return null;
         }
@@ -143,6 +147,22 @@ final class HiveOpShell {
                         reply.send(new JSONObject().put("id", rid).put("ok", true).put("value", value).toString());
                     } catch (Exception e) {
                         reply.send(error(rid, "storefront failed"));
+                    }
+                });
+            } else if (store != null && StoreBridge.handles(method)) {
+                store.handle(context, method, req.optJSONObject("a"), new StoreBridge.Reply() {
+                    @Override
+                    public void ok(Object value) {
+                        try {
+                            reply.send(new JSONObject().put("id", rid).put("ok", true).put("value", value).toString());
+                        } catch (Exception e) {
+                            reply.send(HiveOpShell.error(rid, "store failed"));
+                        }
+                    }
+
+                    @Override
+                    public void error(String message) {
+                        reply.send(HiveOpShell.error(rid, message));
                     }
                 });
             } else if ("openExternal".equals(method)) {

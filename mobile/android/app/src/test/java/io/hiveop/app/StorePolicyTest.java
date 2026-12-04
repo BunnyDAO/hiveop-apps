@@ -64,4 +64,13 @@ public class StorePolicyTest {
         assertEquals("pending", StorePolicy.PENDING);
         assertEquals("failed", StorePolicy.FAILED);
     }
+
+    @Test
+    public void anUnknownProductIsAFailedOutcomeNotAnError() {
+        java.util.List<String> ids = java.util.Arrays.asList("credits_small", "hiveop_pro_monthly:monthly");
+        assertEquals(1, StorePolicy.indexOfProduct(ids, "hiveop_pro_monthly"));
+        assertEquals(-1, StorePolicy.indexOfProduct(ids, "nope"));
+        assertEquals(StorePolicy.FAILED, StorePolicy.outcomeForIndex(-1));
+        assertNull(StorePolicy.outcomeForIndex(0));
+    }
 }

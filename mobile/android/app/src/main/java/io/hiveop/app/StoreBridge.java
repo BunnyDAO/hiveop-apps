@@ -159,16 +159,21 @@ final class StoreBridge {
             Purchases.getSharedInstance().getOfferings(new ReceiveOfferingsCallback() {
                 @Override
                 public void onReceived(Offerings offerings) {
-                    Package target = null;
+                    java.util.List<Package> packages = new java.util.ArrayList<>();
+                    java.util.List<String> ids = new java.util.ArrayList<>();
                     for (Offering o : offerings.getAll().values()) {
                         for (Package p : o.getAvailablePackages()) {
-                            if (target == null && StorePolicy.matches(p.getProduct().getId(), productId)) target = p;
+                            packages.add(p);
+                            ids.add(p.getProduct().getId());
                         }
                     }
-                    if (target == null) {
-                        reply.error("unknown product");
+                    int index = StorePolicy.indexOfProduct(ids, productId);
+                    String unresolved = StorePolicy.outcomeForIndex(index);
+                    if (unresolved != null) {
+                        reply.ok(outcome(unresolved));
                         return;
                     }
+                    Package target = packages.get(index);
                     Purchases.getSharedInstance().purchase(new PurchaseParams.Builder(activity, target).build(), new PurchaseCallback() {
                         @Override
                         public void onCompleted(StoreTransaction transaction, CustomerInfo customerInfo) {

@@ -32,6 +32,17 @@ final class StorePolicy {
         return storeId.equals(wanted) || productKey(storeId).equals(wanted);
     }
 
+    /** Index of the first store id that `wanted` names, or -1. */
+    static int indexOfProduct(java.util.List<String> storeIds, String wanted) {
+        for (int i = 0; i < storeIds.size(); i++) if (matches(storeIds.get(i), wanted)) return i;
+        return -1;
+    }
+
+    /** An unresolvable product is a failed purchase (same as iOS), never a rejection; null when found. */
+    static String outcomeForIndex(int index) {
+        return index < 0 ? FAILED : null;
+    }
+
     /** Non-blank and bounded, or null. */
     static String validUserId(String id) {
         if (id == null || id.trim().isEmpty() || id.length() > MAX_ID) return null;

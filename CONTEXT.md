@@ -28,7 +28,15 @@
 
 **Push device** — one installed phone app that may receive push notifications for one signed-in account. Removed on sign-out, account deletion, or when the store says the token is dead.
 
-**Store link-out** — the "buy on hiveop.io" button a phone app shows only in the US storefront. Elsewhere the phone app shows no purchase buttons and does not mention buying on the web.
+**Store link-out** — the small "or subscribe on hiveop.io" link a phone app shows under the store buy button, only in the US storefront. Outside the US the phone app never mentions buying on the web.
+
+**Store purchase** — a plan or credit pack bought inside a phone app through Apple In-App Purchase or Google Play Billing. Same products and prices as the web, monthly plans only.
+
+**Billing source** — where a person's plan is billed: Stripe (web, desktop), Apple or Google. A plan is changed or cancelled only at its billing source; a person has at most one active plan across all sources.
+
+**Plans screen** — the one screen in a phone app where plans and credit packs are bought. Every buy prompt in the phone app leads here.
+
+**Out-of-credits sheet** — what a phone user sees when an action needs credits they no longer have: when the month's credits reset, then Buy credits or Upgrade plan. Store-billed plans have no overage.
 
 **Account deletion** — the user removing their HiveOp account themselves, from the site or a phone app. Solo-owned workspaces go with it; shared workspaces pass to their longest-standing member. Not the same as cancelling a plan.
 

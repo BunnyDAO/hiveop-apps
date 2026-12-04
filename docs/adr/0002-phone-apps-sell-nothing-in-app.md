@@ -1,6 +1,6 @@
 # 0002 — Phone apps sell nothing in-app; US storefront links out to the web
 
-Date: 2026-11-01 · Status: accepted
+Date: 2026-11-01 · Status: superseded by ADR-0003
 
 ## Decision
 

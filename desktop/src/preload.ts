@@ -12,7 +12,7 @@ function arg(name: string): string {
 
 // Top frame only, and only on the configured site: any other origin gets nothing.
 if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-site-origin'))) {
-  contextBridge.exposeInMainWorld('hiveopDesktop', withClaudeSetup(withManagedBridge(buildBridge(arg('hiveop-version'), {
+  const desktop = withClaudeSetup(withManagedBridge(buildBridge(arg('hiveop-version'), {
       onOpenTab: (cb) => {
         const listener = (_e: unknown, url: unknown, from: unknown): void => {
           if (typeof url === 'string' && typeof from === 'number') cb(url, from);
@@ -62,5 +62,10 @@ if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-si
           ipcRenderer.removeListener('hiveop:claude-state-changed', listener);
         };
       },
-    }));
+    });
+  contextBridge.exposeInMainWorld('hiveopDesktop', Object.freeze({
+    ...desktop,
+    capabilities: Object.freeze([...desktop.capabilities, 'local-checkout']),
+    localCheckout: (repo: string) => ipcRenderer.invoke('hiveop:local-checkout', repo),
+  }));
 }

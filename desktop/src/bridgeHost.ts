@@ -1,3 +1,4 @@
+import { installCheckoutHost } from './localCheckoutHost';
 // Electron glue for the managed bridge (dsk-10). Thin on purpose: the decisions
 // live in bridgeSupervisor / bridgeInstaller / loginPath / bridgeToken, which are
 // tested without Electron. This file wires them to the OS.
@@ -194,6 +195,12 @@ export function createBridgeHost(o: BridgeHostOptions): BridgeHost {
     }
     return null;
   };
+
+  installCheckoutHost(o.siteOrigin, () => o.getWindow()?.webContents, () => ({
+    path: bridgePathWithClaude().split(path.delimiter).filter(dir => path.isAbsolute(dir)).join(path.delimiter),
+    git: findOnPath(process.platform === 'win32' ? 'git.exe' : 'git', userPath().split(path.delimiter).filter(dir => path.isAbsolute(dir)), isExecutable) ?? null,
+    claude: findIn([...userPath().split(path.delimiter), claudeBin].filter(dir => path.isAbsolute(dir))),
+  }));
 
   async function installClaude(): Promise<void> {
     const npmCli = await ensureNpm();

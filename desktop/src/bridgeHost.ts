@@ -48,6 +48,8 @@ export interface BridgeHostOptions {
   declineTakeover?(): void;
   onUpdatePending?(version: string | null): void;
   env?: NodeJS.ProcessEnv;
+  /** ADR-0062 — extra env naming the Computer Helper's socket (macOS); {} elsewhere. */
+  helperEnv?: () => Record<string, string>;
 }
 
 export interface BridgeHost {
@@ -285,6 +287,7 @@ export function createBridgeHost(o: BridgeHostOptions): BridgeHost {
       WENRWA_NODE_COMMAND: shimFile, // the runtime contract: MCP + hook commands run through this
       ...(npm ? { WENRWA_NPM_CLI: path.join(npm.dir, 'bin', 'npm-cli.js') } : {}),
       WENRWA_BRIDGE_ORIGIN: o.siteOrigin,
+      ...(o.helperEnv ? o.helperEnv() : {}),
       [process.platform === 'win32' ? 'Path' : 'PATH']: bridgePathWithClaude(),
     };
     runningVersion = cur.version;

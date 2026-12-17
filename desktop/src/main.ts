@@ -15,7 +15,7 @@ import { createBridgeHost } from './bridgeHost';
 import { windowChrome } from './windowChrome';
 import { installDevicesUi } from './devicesUi';
 import { checkMedia, requestMedia, type MediaAccessDeps } from './mediaAccess';
-import { createComputerHelperHost } from './computerHelperHost';
+import { createComputerHelperHost, helperSocketEnv, helperSocketPath } from './computerHelperHost';
 import { parseGrants, type Grants } from './computerMenu';
 import { isGrantName } from './computerGrantsApi';
 
@@ -175,6 +175,8 @@ function createWindow(): BrowserWindow {
 }
 
 const bridgeHost = createBridgeHost({
+  // ADR-0062: the bridge reaches the Computer Helper (started right after it) at this socket.
+  helperEnv: () => (SMOKE ? {} : helperSocketEnv(process.platform, helperSocketPath(app.getPath('userData')))),
   siteOrigin: site.origin,
   getWindow: () => (win && !win.isDestroyed() ? win : null),
   takeoverDeclined: isTakeoverDeclined,

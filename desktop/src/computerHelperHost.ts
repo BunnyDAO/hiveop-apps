@@ -8,9 +8,24 @@ import net from 'node:net';
 import path from 'node:path';
 import { createHelperSupervisor, helperPath, type HelperConn } from './computerHelper';
 
+/** Where the helper listens (0600 socket in a 0700 folder under userData). */
+export function helperSocketPath(userData: string): string {
+  return path.join(userData, 'helper', 'h.sock');
+}
+
+/**
+ * ADR-0062 / CLI PROTOCOL.md "Computer helper": the managed bridge finds the
+ * helper through WENRWA_COMPUTER_HELPER_SOCKET. macOS only; the CLI refuses a
+ * path that is not absolute or is 104+ bytes, so only pass one that fits.
+ */
+export function helperSocketEnv(platform: NodeJS.Platform, sock: string | null): Record<string, string> {
+  if (platform !== 'darwin' || !sock || !path.isAbsolute(sock) || Buffer.byteLength(sock) >= 104) return {};
+  return { WENRWA_COMPUTER_HELPER_SOCKET: sock };
+}
+
 export function createComputerHelperHost(o: { userData: string; packaged: boolean; resourcesPath: string; appRoot: string; log: (m: string) => void }) {
   const dir = path.join(o.userData, 'helper');
-  const sock = path.join(dir, 'h.sock');
+  const sock = helperSocketPath(o.userData);
   const bin = helperPath(o);
 
   const sup = createHelperSupervisor({

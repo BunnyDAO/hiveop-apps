@@ -73,7 +73,7 @@ describe('buildBridge auth', () => {
         };
       },
     });
-    expect(b.capabilities).toEqual(['auth-bounce']);
+    expect(b.capabilities).toEqual(['auth-bounce', 'auth-workos']);
     await b.auth!.bounce();
     expect(bounced).toBe(1);
     const seen: unknown[] = [];
@@ -90,6 +90,6 @@ describe('buildBridge auth', () => {
       bounce: async () => {},
       onHandoff: () => () => {},
     });
-    expect(b.capabilities).toEqual(['native-browser', 'auth-bounce']);
+    expect(b.capabilities).toEqual(['native-browser', 'auth-bounce', 'auth-workos']);
   });
 });

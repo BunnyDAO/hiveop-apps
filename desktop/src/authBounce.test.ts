@@ -32,9 +32,11 @@ describe('challengeFor', () => {
 });
 
 describe('startUrl', () => {
-  it('asks the backend for Google with the desktop return and an S256 challenge', () => {
+  it('asks the backend for the WorkOS sign-in with the desktop return and an S256 challenge', () => {
     const u = new URL(startUrl(OAUTH, SITE, 'C'.repeat(43)));
-    expect(u.origin + u.pathname).toBe('https://api.hiveop.io/api/v1/auth/oauth/google');
+    expect(u.origin + u.pathname).toBe('https://api.hiveop.io/api/v1/auth/workos/start');
+    expect(u.searchParams.get('app')).toBe('hiveop');
+    expect(u.searchParams.get('platform')).toBe('desktop');
     expect(u.searchParams.get('returnTo')).toBe('https://app.hiveop.io/desktop-return');
     expect(u.searchParams.get('code_challenge')).toBe('C'.repeat(43));
     expect(u.searchParams.get('code_challenge_method')).toBe('S256');
@@ -69,9 +71,18 @@ describe('createAuthBounce', () => {
     expect(b.take('tok_abcdefghijklmnop')).toBeNull();
   });
 
-  it('only one is pending: a new start replaces the old verifier', () => {
-    const { b } = harness();
+  it('a retry while pending reuses the verifier, so the first browser tab can still finish', () => {
+    const { b, opened } = harness();
     b.start();
+    b.start();
+    expect(new URL(opened[0]).searchParams.get('code_challenge')).toBe(new URL(opened[1]).searchParams.get('code_challenge'));
+    expect(b.take('tok_abcdefghijklmnop')?.verifier).toBe(Buffer.alloc(32, 1).toString('base64url'));
+  });
+
+  it('a retry after the old one expired gets a fresh verifier', () => {
+    const { b, advance } = harness(600_000);
+    b.start();
+    advance(600_001);
     b.start();
     expect(b.take('tok_abcdefghijklmnop')?.verifier).toBe(Buffer.alloc(32, 2).toString('base64url'));
   });

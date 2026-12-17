@@ -61,6 +61,8 @@ export function buildBridge(version: string, host: BridgeHost = {}): HiveopDeskt
   }
   if (bounce && onHandoff) {
     capabilities.push('auth-bounce');
+    // The bounce opens WorkOS's hosted page (every sign-in method), not Google only.
+    capabilities.push('auth-workos');
     out.auth = Object.freeze({
       bounce: () => bounce(),
       onHandoff: (cb: (p: HandoffPayload) => void) =>

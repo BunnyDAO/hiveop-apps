@@ -41,10 +41,31 @@ struct MacSystem: HelperSystem {
     }
 
     func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data {
+        try await captureJPEG(display: nil, maxWidth: maxWidth, quality: quality)
+    }
+
+    func displays() async -> [DisplayInfo] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var n: UInt32 = 0
+        guard CGGetActiveDisplayList(16, &ids, &n) == .success else { return [] }
+        let names: [CGDirectDisplayID: String] = await MainActor.run {
+            var m: [CGDirectDisplayID: String] = [:]
+            for s in NSScreen.screens {
+                if let id = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber { m[id.uint32Value] = s.localizedName }
+            }
+            return m
+        }
+        return ids.prefix(Int(n)).map { id in
+            let b = CGDisplayBounds(id)
+            return DisplayInfo(id: id, name: names[id] ?? "Display", x: b.origin.x, y: b.origin.y, width: b.width, height: b.height, main: CGDisplayIsMain(id) != 0)
+        }
+    }
+
+    func captureJPEG(display want: UInt32?, maxWidth: Int, quality: Double) async throws -> Data {
         guard #available(macOS 14.0, *) else { throw HelperError.captureFailed("macOS 14+") }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let mainID = CGMainDisplayID()
-        guard let display = content.displays.first(where: { $0.displayID == mainID }) ?? content.displays.first else {
+        let target = want ?? CGMainDisplayID()
+        guard let display = content.displays.first(where: { $0.displayID == target }) ?? (want == nil ? content.displays.first : nil) else {
             throw HelperError.captureFailed("no display")
         }
         // Never picture HiveOp's own overlay (cch-02) in what the model sees.

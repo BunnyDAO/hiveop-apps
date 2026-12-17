@@ -7,6 +7,10 @@ public protocol HelperSystem: Sendable {
     func macOSVersion() -> String
     func captureAvailable() -> Bool
     func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data
+    /// mlv-01: the active displays (any order; the handler orders them).
+    func displays() async -> [DisplayInfo]
+    /// mlv-01: capture one display; nil = the main display.
+    func captureJPEG(display: UInt32?, maxWidth: Int, quality: Double) async throws -> Data
     /// cch-02: draw, move or hide the HiveOp cursor.
     func overlay(_ c: OverlayCommand) async
     /// cch-04: ask macOS for a grant (shows its prompt / opens the right Settings pane).
@@ -18,6 +22,10 @@ public protocol HelperSystem: Sendable {
 }
 
 extension HelperSystem {
+    public func displays() async -> [DisplayInfo] { [] }
+    public func captureJPEG(display: UInt32?, maxWidth: Int, quality: Double) async throws -> Data {
+        try await captureJPEG(maxWidth: maxWidth, quality: quality)
+    }
     public func overlay(_ c: OverlayCommand) async {}
     public func requestGrant(_ g: Grant) async {}
     public func actState(for c: ActCommand) async -> ActState {
@@ -73,8 +81,18 @@ public struct Handler: Sendable {
                 "accessibility": system.accessibilityGranted(),
                 "capture": system.captureAvailable(),
             ]
+        case "displays":
+            out = ["ok": true, "displays": DisplayInfo.ordered(await system.displays()).map(\.json)]
         case "capture":
-            out = await capture(CaptureArgs(maxWidth: obj["maxWidth"] as? Int, quality: obj["quality"] as? Double))
+            if let raw = obj["display"] {
+                // mlv-01: only a display the Mac itself lists right now.
+                guard let n = raw as? Int, n > 0, n <= Int(UInt32.max) else { out = ["ok": false, "reason": "bad-display"]; break }
+                let id = UInt32(n)
+                guard await system.displays().contains(where: { $0.id == id }) else { out = ["ok": false, "reason": "bad-display"]; break }
+                out = await capture(CaptureArgs(maxWidth: obj["maxWidth"] as? Int, quality: obj["quality"] as? Double), display: id)
+            } else {
+                out = await capture(CaptureArgs(maxWidth: obj["maxWidth"] as? Int, quality: obj["quality"] as? Double), display: nil)
+            }
         case "act":
             if let c = ActCommand.parse(obj) {
                 let state = await system.actState(for: c)
@@ -105,12 +123,14 @@ public struct Handler: Sendable {
         return Self.encode(out)
     }
 
-    private func capture(_ a: CaptureArgs) async -> [String: Any] {
+    private func capture(_ a: CaptureArgs, display: UInt32?) async -> [String: Any] {
         guard system.captureAvailable() else { return ["ok": false, "reason": "unsupported"] }
         guard system.screenGranted() else { return ["ok": false, "reason": "not-granted"] }
         do {
-            let jpeg = try await system.captureJPEG(maxWidth: a.maxWidth, quality: a.quality)
-            return ["ok": true, "jpeg": jpeg.base64EncodedString()]
+            let jpeg = try await system.captureJPEG(display: display, maxWidth: a.maxWidth, quality: a.quality)
+            var r: [String: Any] = ["ok": true, "jpeg": jpeg.base64EncodedString()]
+            if let display { r["display"] = Int(display) }
+            return r
         } catch {
             return ["ok": false, "reason": "capture-failed"]
         }

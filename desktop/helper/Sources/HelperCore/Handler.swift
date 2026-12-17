@@ -7,6 +7,12 @@ public protocol HelperSystem: Sendable {
     func macOSVersion() -> String
     func captureAvailable() -> Bool
     func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data
+    /// cch-02: draw, move or hide the HiveOp cursor.
+    func overlay(_ c: OverlayCommand) async
+}
+
+extension HelperSystem {
+    public func overlay(_ c: OverlayCommand) async {}
 }
 
 public enum HelperError: Error {
@@ -48,6 +54,13 @@ public struct Handler: Sendable {
             ]
         case "capture":
             out = await capture(CaptureArgs(maxWidth: obj["maxWidth"] as? Int, quality: obj["quality"] as? Double))
+        case "overlay":
+            if let c = OverlayCommand.parse(obj) {
+                await system.overlay(c)
+                out = ["ok": true]
+            } else {
+                out = ["ok": false, "reason": "bad-request"]
+            }
         default:
             out = ["ok": false, "reason": "unknown-op"]
         }

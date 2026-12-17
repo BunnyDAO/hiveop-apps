@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import HelperCore
@@ -16,7 +17,11 @@ guard let i = args.firstIndex(of: "--socket"), i + 1 < args.count else { fail("u
 let socketPath = args[i + 1]
 guard socketPath.utf8.count < 104 else { fail("socket path too long") }
 
-let handler = Handler(system: MacSystem())
+// An accessory app: no Dock icon, no menu bar, but it may draw the overlay.
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let overlay = MainActor.assumeIsolated { OverlayController() }
+let handler = Handler(system: MacSystem(overlayController: overlay))
 let parent = getppid()
 
 unlink(socketPath)
@@ -70,4 +75,4 @@ Thread.detachNewThread {
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
     if getppid() != parent { unlink(socketPath); exit(0) }
 }
-RunLoop.main.run()
+app.run()

@@ -7,6 +7,11 @@ import ScreenCaptureKit
 
 /// The real Mac. Reads grants without prompting (prompts are cch-04's job).
 struct MacSystem: HelperSystem {
+    let overlayController: OverlayController
+    func overlay(_ c: OverlayCommand) async {
+        await MainActor.run { overlayController.apply(c) }
+    }
+
     func screenGranted() -> Bool { CGPreflightScreenCaptureAccess() }
     func accessibilityGranted() -> Bool { AXIsProcessTrusted() }
     func macOSVersion() -> String {

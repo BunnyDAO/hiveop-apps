@@ -27,17 +27,18 @@ enum MacActions {
     /// The app whose on-screen window is frontmost at this point (our own overlay skipped).
     static func ownerBundle(atX x: Double, y: Double) -> String? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let me = getpid()
-        for w in list {
-            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != me,
-                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
+        let windows: [WindowInfo] = list.compactMap { w in
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t,
                   let b = w[kCGWindowBounds as String] as? [String: Double],
-                  let rect = CGRect(dictionaryRepresentation: b as CFDictionary),
-                  rect.contains(CGPoint(x: x, y: y))
-            else { continue }
-            return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+                  let rect = CGRect(dictionaryRepresentation: b as CFDictionary) else { return nil }
+            return WindowInfo(pid: pid, layer: w[kCGWindowLayer as String] as? Int ?? 0, alpha: w[kCGWindowAlpha as String] as? Double ?? 1, bounds: rect)
         }
-        return nil
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var n: UInt32 = 0
+        CGGetActiveDisplayList(16, &ids, &n)
+        let displays = ids.prefix(Int(n)).map { CGDisplayBounds($0) }
+        guard let pid = WindowPick.owner(at: CGPoint(x: x, y: y), windows: windows, displays: displays, selfPid: getpid()) else { return nil }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
     }
 
     static func perform(_ c: ActCommand) async {

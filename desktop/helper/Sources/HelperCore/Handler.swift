@@ -9,10 +9,18 @@ public protocol HelperSystem: Sendable {
     func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data
     /// cch-02: draw, move or hide the HiveOp cursor.
     func overlay(_ c: OverlayCommand) async
+    /// cch-03: the Mac right before this event (grants, lock, secure input, apps).
+    func actState(for c: ActCommand) async -> ActState
+    /// cch-03: post the event. Called only after ActGuard said go.
+    func perform(_ c: ActCommand) async
 }
 
 extension HelperSystem {
     public func overlay(_ c: OverlayCommand) async {}
+    public func actState(for c: ActCommand) async -> ActState {
+        ActState(accessibility: false, locked: true, secureInput: false, frontBundle: nil, targetBundle: nil)
+    }
+    public func perform(_ c: ActCommand) async {}
 }
 
 public enum HelperError: Error {
@@ -54,6 +62,22 @@ public struct Handler: Sendable {
             ]
         case "capture":
             out = await capture(CaptureArgs(maxWidth: obj["maxWidth"] as? Int, quality: obj["quality"] as? Double))
+        case "act":
+            if let c = ActCommand.parse(obj) {
+                let state = await system.actState(for: c)
+                let expected = (obj["expect"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                if let refusal = ActGuard.check(state, for: c) {
+                    out = ["ok": false, "reason": refusal]
+                } else if let expected, state.targetBundle != expected {
+                    // The screen moved on since the model looked: never act on whatever is there now.
+                    out = ["ok": false, "reason": "target-changed", "found": state.targetBundle ?? ""]
+                } else {
+                    await system.perform(c)
+                    out = ["ok": true]
+                }
+            } else {
+                out = ["ok": false, "reason": "bad-request"]
+            }
         case "overlay":
             if let c = OverlayCommand.parse(obj) {
                 await system.overlay(c)

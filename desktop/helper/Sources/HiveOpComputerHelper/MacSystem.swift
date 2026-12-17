@@ -11,6 +11,8 @@ struct MacSystem: HelperSystem {
     func overlay(_ c: OverlayCommand) async {
         await MainActor.run { overlayController.apply(c) }
     }
+    func actState(for c: ActCommand) async -> ActState { await MacActions.state(for: c) }
+    func perform(_ c: ActCommand) async { await MacActions.perform(c) }
 
     func screenGranted() -> Bool { CGPreflightScreenCaptureAccess() }
     func accessibilityGranted() -> Bool { AXIsProcessTrusted() }

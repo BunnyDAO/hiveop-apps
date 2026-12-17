@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { buildBridge, isSiteOrigin } from './bridge';
 import { withManagedBridge } from './managedBridgeApi';
 import { withClaudeSetup } from './claudeSetupApi';
+import { withComputerGrants } from './computerGrantsApi';
 
 // Sandboxed preloads cannot require sibling files, so build.mjs bundles this
 // into dist/preload.js. main.ts passes the site origin and app version as args.
@@ -12,7 +13,22 @@ function arg(name: string): string {
 
 // Top frame only, and only on the configured site: any other origin gets nothing.
 if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-site-origin'))) {
-  const desktop = withClaudeSetup(withManagedBridge(buildBridge(arg('hiveop-version'), {
+  const withComputer = <T extends Parameters<typeof withComputerGrants>[0]>(d: T) =>
+    arg('hiveop-computer') === '1'
+      ? withComputerGrants(d, {
+          // cch-04 — the Mac grants (capability `computer-grants`). Channel names mirror main.ts.
+          state: () => ipcRenderer.invoke('hiveop:computer-state'),
+          request: (grant) => ipcRenderer.invoke('hiveop:computer-request', grant),
+          onState: (cb) => {
+            const listener = (_e: unknown, v: unknown): void => cb(v);
+            ipcRenderer.on('hiveop:computer-state-changed', listener);
+            return () => {
+              ipcRenderer.removeListener('hiveop:computer-state-changed', listener);
+            };
+          },
+        })
+      : d;
+  const desktop = withComputer(withClaudeSetup(withManagedBridge(buildBridge(arg('hiveop-version'), {
       onOpenTab: (cb) => {
         const listener = (_e: unknown, url: unknown, from: unknown): void => {
           if (typeof url === 'string' && typeof from === 'number') cb(url, from);
@@ -62,7 +78,7 @@ if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-si
           ipcRenderer.removeListener('hiveop:claude-state-changed', listener);
         };
       },
-    });
+    }));
   contextBridge.exposeInMainWorld('hiveopDesktop', Object.freeze({
     ...desktop,
     capabilities: Object.freeze([...desktop.capabilities, 'local-checkout']),

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, net, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, ipcMain, net, session, shell, systemPreferences } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -16,7 +16,8 @@ import { windowChrome } from './windowChrome';
 import { installDevicesUi } from './devicesUi';
 import { checkMedia, requestMedia, type MediaAccessDeps } from './mediaAccess';
 import { createComputerHelperHost } from './computerHelperHost';
-import { parseGrants } from './computerMenu';
+import { parseGrants, type Grants } from './computerMenu';
+import { isGrantName } from './computerGrantsApi';
 
 const APP_ID = 'io.hiveop.desktop';
 const RETRY_SCHEME = 'hiveop-retry:';
@@ -121,7 +122,7 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       webviewTag: true, // native browser views only; nativeBrowser.ts vets every attach
       preload: path.join(__dirname, 'preload.js'),
-      additionalArguments: [`--hiveop-site-origin=${site.origin}`, `--hiveop-version=${app.getVersion()}`, `--hiveop-inset-titlebar=${chrome.titleBarStyle ? 1 : 0}`],
+      additionalArguments: [`--hiveop-site-origin=${site.origin}`, `--hiveop-version=${app.getVersion()}`, `--hiveop-inset-titlebar=${chrome.titleBarStyle ? 1 : 0}`, `--hiveop-computer=${process.platform === 'darwin' && !SMOKE ? 1 : 0}`],
     },
   });
   const wc = w.webContents;
@@ -247,11 +248,25 @@ function startComputerHelper(): void {
   });
   if (!computerHelper.available()) return void console.log('[computer] helper not built; skipped');
   const helper = computerHelper;
-  // cch-04: the tray shows the two grants live; a click asks macOS (the helper asks, so the list says HiveOp).
-  const refresh = async () => setComputerGrants(parseGrants(await helper.request('status')), ask);
-  const ask = (grant: 'screen' | 'accessibility') => {
-    void helper.request('request', { grant }, 60_000).then(refresh);
+  // cch-04: Settings (the site) and the tray show the two grants live; a click asks
+  // macOS (the helper asks, so the Settings list says HiveOp).
+  let last = '';
+  const refresh = async (): Promise<Grants | null> => {
+    const g = parseGrants(await helper.request('status'));
+    setComputerGrants(g, ask);
+    const w = win && !win.isDestroyed() ? win : null;
+    if (g && JSON.stringify(g) !== last && w) w.webContents.send('hiveop:computer-state-changed', g);
+    if (g) last = JSON.stringify(g);
+    return g;
   };
+  const request = async (grant: 'screen' | 'accessibility'): Promise<Grants | null> => {
+    await helper.request('request', { grant }, 60_000);
+    return refresh();
+  };
+  const ask = (grant: 'screen' | 'accessibility') => void request(grant);
+  const fromMainWindow = (e: Electron.IpcMainInvokeEvent) => !!win && !win.isDestroyed() && e.sender === win.webContents;
+  ipcMain.handle('hiveop:computer-state', (e) => (fromMainWindow(e) ? refresh() : null));
+  ipcMain.handle('hiveop:computer-request', (e, grant: unknown) => (fromMainWindow(e) && isGrantName(grant) ? request(grant) : null));
   void helper.start().then(refresh);
   setInterval(() => void refresh(), 5000).unref();
 }

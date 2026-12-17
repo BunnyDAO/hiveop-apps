@@ -9,13 +9,14 @@ import { resolveSiteUrl, userAgentFor } from './site';
 import { openAppPopup } from './popup';
 import { createAuthBounce } from './authBounce';
 import { randomBytes } from 'node:crypto';
-import { attachWindow, declineTakeoverPref, setDevicesAction, installShell, isTakeoverDeclined, setBridgeStatus, setBridgeUpdatePending, setLocalAgentCounter, setUpdateActions, setUpdateState, startShell } from './shell';
+import { setComputerGrants, attachWindow, declineTakeoverPref, setDevicesAction, installShell, isTakeoverDeclined, setBridgeStatus, setBridgeUpdatePending, setLocalAgentCounter, setUpdateActions, setUpdateState, startShell } from './shell';
 import { createShellUpdater } from './shellUpdaterHost';
 import { createBridgeHost } from './bridgeHost';
 import { windowChrome } from './windowChrome';
 import { installDevicesUi } from './devicesUi';
 import { checkMedia, requestMedia, type MediaAccessDeps } from './mediaAccess';
 import { createComputerHelperHost } from './computerHelperHost';
+import { parseGrants } from './computerMenu';
 
 const APP_ID = 'io.hiveop.desktop';
 const RETRY_SCHEME = 'hiveop-retry:';
@@ -245,10 +246,14 @@ function startComputerHelper(): void {
     log: (m) => console.log(`[computer] ${m}`),
   });
   if (!computerHelper.available()) return void console.log('[computer] helper not built; skipped');
-  void computerHelper.start().then(async () => {
-    const s = await computerHelper!.request('status');
-    console.log(`[computer] helper status ${JSON.stringify(s)}`);
-  });
+  const helper = computerHelper;
+  // cch-04: the tray shows the two grants live; a click asks macOS (the helper asks, so the list says HiveOp).
+  const refresh = async () => setComputerGrants(parseGrants(await helper.request('status')), ask);
+  const ask = (grant: 'screen' | 'accessibility') => {
+    void helper.request('request', { grant }, 60_000).then(refresh);
+  };
+  void helper.start().then(refresh);
+  setInterval(() => void refresh(), 5000).unref();
 }
 
 /** Mac: the site's mic/camera checks report macOS's setting; a click asks macOS (see mediaAccess). */

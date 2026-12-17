@@ -10,6 +10,7 @@ import { quitPrompt } from './quitGuard';
 import { agentsLine, bridgeStatusLine, updateLine } from './trayStatus';
 import type { BridgeState } from './bridgeSupervisor';
 import { updateMenuItem, type UpdateState } from './shellUpdater';
+import { computerMenuRows, type GrantName, type Grants } from './computerMenu';
 
 const PROTOCOL = 'hiveop';
 
@@ -139,6 +140,16 @@ function deliverHandoff(handoff: string): void {
   if (!host.smoke) showMainWindow();
 }
 
+/** cch-04 — the helper's grants, and how to ask for a missing one. */
+let computerGrants: Grants | null = null;
+let askGrant: ((g: GrantName) => void) | null = null;
+export function setComputerGrants(g: Grants | null, ask: (g: GrantName) => void): void {
+  askGrant = ask;
+  const same = JSON.stringify(g) === JSON.stringify(computerGrants);
+  computerGrants = g;
+  if (tray && !same) tray.setContextMenu(buildMenu(loadPrefs()));
+}
+
 export function requestQuit(): void {
   app.quit();
 }
@@ -166,6 +177,7 @@ function buildMenu(prefs: Prefs): Menu {
     { label: agentsLine(trayBridge.agents), enabled: false },
     ...(updateLine(bridgeUpdatePending) ? [{ label: updateLine(bridgeUpdatePending) as string, enabled: false }] : []),
     ...(openDevices ? [{ label: 'Devices that can reach this Mac…', click: () => openDevices?.() }] : []),
+    ...computerRows(),
     { type: 'separator' },
     {
       label: 'Start at login',
@@ -180,6 +192,17 @@ function buildMenu(prefs: Prefs): Menu {
     { type: 'separator' },
     { label: 'Quit HiveOp', click: () => requestQuit() },
   ]);
+}
+
+function computerRows(): Electron.MenuItemConstructorOptions[] {
+  const rows = computerMenuRows(computerGrants);
+  if (rows.length === 0) return [];
+  return [
+    { type: 'separator' },
+    ...rows.map((r): Electron.MenuItemConstructorOptions =>
+      r.action ? { label: r.label, click: () => askGrant?.(r.action as GrantName) } : { label: r.label, enabled: false },
+    ),
+  ];
 }
 
 function createTray(prefs: Prefs): void {

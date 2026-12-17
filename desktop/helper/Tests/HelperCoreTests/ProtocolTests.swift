@@ -3,6 +3,16 @@ import Testing
 @testable import HelperCore
 
 /// A Mac that answers whatever the test says.
+final class GrantRecorder: HelperSystem, @unchecked Sendable {
+    var asked: [Grant] = []
+    func screenGranted() -> Bool { false }
+    func accessibilityGranted() -> Bool { true }
+    func macOSVersion() -> String { "15.0" }
+    func captureAvailable() -> Bool { true }
+    func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data { Data() }
+    func requestGrant(_ g: Grant) async { asked.append(g) }
+}
+
 struct FakeSystem: HelperSystem {
     var version = "15.2"
     var screen = true
@@ -67,6 +77,19 @@ func reply(_ line: String, _ sys: FakeSystem = FakeSystem()) async -> [String: A
         #expect(CaptureArgs(maxWidth: nil, quality: nil).maxWidth == 960)
         #expect(CaptureArgs(maxWidth: nil, quality: 7).quality == 1)
         #expect(CaptureArgs(maxWidth: nil, quality: nil).quality == 0.5)
+    }
+
+    @Test func requestAsksMacOSForOneGrantAndReturnsTheStatus() async {
+        let sys = GrantRecorder()
+        let out = await Handler(system: sys).handle(line: #"{"id":"g","op":"request","grant":"screen"}"#)
+        let r = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any] ?? [:]
+        #expect(r["ok"] as? Bool == true)
+        #expect(r["screen"] as? Bool == false)
+        #expect(r["accessibility"] as? Bool == true)
+        _ = await Handler(system: sys).handle(line: #"{"id":"h","op":"request","grant":"accessibility"}"#)
+        let bad = await Handler(system: sys).handle(line: #"{"id":"i","op":"request","grant":"microphone"}"#)
+        #expect(bad.contains("bad-request"))
+        #expect(sys.asked == [.screen, .accessibility])
     }
 
     @Test func unknownOpsAndBadLinesAreRefused() async {

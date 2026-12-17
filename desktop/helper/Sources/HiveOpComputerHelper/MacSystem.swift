@@ -11,6 +11,21 @@ struct MacSystem: HelperSystem {
     func overlay(_ c: OverlayCommand) async {
         await MainActor.run { overlayController.apply(c) }
     }
+    func requestGrant(_ g: Grant) async {
+        switch g {
+        case .screen:
+            // Registers HiveOp in the Screen Recording list (macOS asks once), then shows that list.
+            if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+            await openSettings("Privacy_ScreenCapture")
+        case .accessibility:
+            let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary // kAXTrustedCheckOptionPrompt
+            if !AXIsProcessTrustedWithOptions(opts) { await openSettings("Privacy_Accessibility") }
+        }
+    }
+    private func openSettings(_ anchor: String) async {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") else { return }
+        await MainActor.run { _ = NSWorkspace.shared.open(url) }
+    }
     func actState(for c: ActCommand) async -> ActState { await MacActions.state(for: c) }
     func perform(_ c: ActCommand) async { await MacActions.perform(c) }
 

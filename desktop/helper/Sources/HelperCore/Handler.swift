@@ -9,6 +9,8 @@ public protocol HelperSystem: Sendable {
     func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data
     /// cch-02: draw, move or hide the HiveOp cursor.
     func overlay(_ c: OverlayCommand) async
+    /// cch-04: ask macOS for a grant (shows its prompt / opens the right Settings pane).
+    func requestGrant(_ g: Grant) async
     /// cch-03: the Mac right before this event (grants, lock, secure input, apps).
     func actState(for c: ActCommand) async -> ActState
     /// cch-03: post the event. Called only after ActGuard said go.
@@ -17,11 +19,15 @@ public protocol HelperSystem: Sendable {
 
 extension HelperSystem {
     public func overlay(_ c: OverlayCommand) async {}
+    public func requestGrant(_ g: Grant) async {}
     public func actState(for c: ActCommand) async -> ActState {
         ActState(accessibility: false, locked: true, secureInput: false, frontBundle: nil, targetBundle: nil)
     }
     public func perform(_ c: ActCommand) async {}
 }
+
+/// The two macOS grants HiveOp ever asks for (ADR-0062).
+public enum Grant: String, Sendable { case screen, accessibility }
 
 public enum HelperError: Error {
     case captureFailed(String)
@@ -52,6 +58,13 @@ public struct Handler: Sendable {
 
         var out: [String: Any]
         switch op {
+        case "request":
+            guard let g = (obj["grant"] as? String).flatMap(Grant.init(rawValue:)) else {
+                out = ["ok": false, "reason": "bad-request"]
+                break
+            }
+            await system.requestGrant(g)
+            out = ["ok": true, "screen": system.screenGranted(), "accessibility": system.accessibilityGranted()]
         case "status":
             out = [
                 "ok": true,

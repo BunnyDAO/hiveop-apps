@@ -72,6 +72,11 @@ Thread.detachNewThread {
 }
 
 // Parent watch: an orphaned helper must not keep holding the grants.
+// A kernel exit notification (independent of the main thread), plus a 1 s poll as backup.
+let parentExit = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .global())
+parentExit.setEventHandler { unlink(socketPath); exit(0) }
+parentExit.resume()
+if getppid() != parent { exit(0) } // the parent died before the source was armed
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
     if getppid() != parent { unlink(socketPath); exit(0) }
 }

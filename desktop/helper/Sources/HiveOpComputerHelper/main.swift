@@ -21,7 +21,8 @@ guard socketPath.utf8.count < 104 else { fail("socket path too long") }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let overlay = MainActor.assumeIsolated { OverlayController() }
-let handler = Handler(system: MacSystem(overlayController: overlay))
+let macSystem = MacSystem(overlayController: overlay)
+let handler = Handler(system: macSystem)
 let parent = getppid()
 
 unlink(socketPath)
@@ -40,8 +41,14 @@ chmod(socketPath, 0o600)
 guard listen(server, 8) == 0 else { fail("listen") }
 
 /// Serves one connection: read lines, answer each (answers may interleave; ids match them).
-func serve(_ fd: Int32) {
+@Sendable func serve(_ fd: Int32) {
     let out = NSLock()
+    let writeLine: @Sendable (String) -> Void = { line in
+        let l = line + "\n"
+        out.withLock { _ = l.utf8CString.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count - 1) } }
+    }
+    // mlv-02: this connection's live stream (frames pushed as lines between replies).
+    let streams = StreamController(source: ScreenStream(), system: macSystem, send: writeLine)
     var pending = Data()
     var chunk = [UInt8](repeating: 0, count: 8192)
     while true {
@@ -53,13 +60,14 @@ func serve(_ fd: Int32) {
             let line = String(decoding: pending[pending.startIndex..<nl], as: UTF8.self)
             pending.removeSubrange(pending.startIndex...nl)
             Task {
-                let reply = await handler.handle(line: line) + "\n"
-                out.withLock {
-                    _ = reply.utf8CString.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count - 1) }
-                }
+                if let r = await streams.handle(line: line) { writeLine(r); return }
+                writeLine(await handler.handle(line: line))
             }
         }
     }
+    let done = DispatchSemaphore(value: 0)
+    Task { await streams.close(); done.signal() }
+    done.wait()
     close(fd)
 }
 

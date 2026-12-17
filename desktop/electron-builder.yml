@@ -41,6 +41,10 @@ mac:
     NSMicrophoneUsageDescription: HiveOp uses the microphone for voice dictation.
     NSCameraUsageDescription: HiveOp uses the camera when a page you open asks for it.
   x64ArchFiles: "**/*"   # universal merge: tolerate identical files
+  # ADR-0062: the computer helper (already universal) lives in Contents/Helpers and is signed with the app.
+  extraFiles:
+    - from: helper/dist/HiveOp Computer Helper
+      to: Helpers/HiveOp Computer Helper
 
 dmg:
   sign: true

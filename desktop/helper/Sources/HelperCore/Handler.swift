@@ -1,0 +1,73 @@
+import Foundation
+
+/// What the helper needs from the Mac. Real one in the executable; fakes in tests.
+public protocol HelperSystem: Sendable {
+    func screenGranted() -> Bool
+    func accessibilityGranted() -> Bool
+    func macOSVersion() -> String
+    func captureAvailable() -> Bool
+    func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data
+}
+
+public enum HelperError: Error {
+    case captureFailed(String)
+}
+
+public struct CaptureArgs: Equatable {
+    public let maxWidth: Int
+    public let quality: Double
+    public init(maxWidth: Int?, quality: Double?) {
+        self.maxWidth = min(3840, max(160, maxWidth ?? 960))
+        self.quality = min(1, max(0.1, quality ?? 0.5))
+    }
+}
+
+/// One request line in, one reply line out. Never throws; every failure is
+/// `{id, ok:false, reason}` with a fixed reason word.
+public struct Handler: Sendable {
+    public static let maxLineBytes = 16 * 1024
+    let system: HelperSystem
+    public init(system: HelperSystem) { self.system = system }
+
+    public func handle(line: String) async -> String {
+        guard line.utf8.count <= Self.maxLineBytes else { return Self.encode(["ok": false, "reason": "too-large"]) }
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+              let id = obj["id"] as? String, !id.isEmpty, id.count <= 64,
+              let op = obj["op"] as? String
+        else { return Self.encode(["ok": false, "reason": "bad-request"]) }
+
+        var out: [String: Any]
+        switch op {
+        case "status":
+            out = [
+                "ok": true,
+                "macos": system.macOSVersion(),
+                "screen": system.screenGranted(),
+                "accessibility": system.accessibilityGranted(),
+                "capture": system.captureAvailable(),
+            ]
+        case "capture":
+            out = await capture(CaptureArgs(maxWidth: obj["maxWidth"] as? Int, quality: obj["quality"] as? Double))
+        default:
+            out = ["ok": false, "reason": "unknown-op"]
+        }
+        out["id"] = id
+        return Self.encode(out)
+    }
+
+    private func capture(_ a: CaptureArgs) async -> [String: Any] {
+        guard system.captureAvailable() else { return ["ok": false, "reason": "unsupported"] }
+        guard system.screenGranted() else { return ["ok": false, "reason": "not-granted"] }
+        do {
+            let jpeg = try await system.captureJPEG(maxWidth: a.maxWidth, quality: a.quality)
+            return ["ok": true, "jpeg": jpeg.base64EncodedString()]
+        } catch {
+            return ["ok": false, "reason": "capture-failed"]
+        }
+    }
+
+    static func encode(_ o: [String: Any]) -> String {
+        let d = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: d, as: UTF8.self)
+    }
+}

@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dist": "npm run dist:mac && npm run dist:linux && npm run dist:win",
-    "dist:mac": "npm run build && electron-builder --mac --universal --publish never && node scripts/notarize-dmg.mjs",
+    "helper:build": "sh scripts/build-helper.sh",
+    "dist:mac": "npm run build && npm run helper:build && electron-builder --mac --universal --publish never && node scripts/notarize-dmg.mjs",
     "dist:linux": "bash scripts/dist-docker.sh linux",
     "dist:win": "bash scripts/dist-docker.sh win"
   },

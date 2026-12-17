@@ -1,0 +1,43 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import HelperCore
+import ScreenCaptureKit
+
+/// The real Mac. Reads grants without prompting (prompts are cch-04's job).
+struct MacSystem: HelperSystem {
+    func screenGranted() -> Bool { CGPreflightScreenCaptureAccess() }
+    func accessibilityGranted() -> Bool { AXIsProcessTrusted() }
+    func macOSVersion() -> String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }
+    func captureAvailable() -> Bool {
+        if #available(macOS 14.0, *) { return true }
+        return false
+    }
+
+    func captureJPEG(maxWidth: Int, quality: Double) async throws -> Data {
+        guard #available(macOS 14.0, *) else { throw HelperError.captureFailed("macOS 14+") }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let mainID = CGMainDisplayID()
+        guard let display = content.displays.first(where: { $0.displayID == mainID }) ?? content.displays.first else {
+            throw HelperError.captureFailed("no display")
+        }
+        // Never picture HiveOp's own overlay (cch-02) in what the model sees.
+        let mine = content.applications.filter { $0.processID == getpid() }
+        let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
+        let config = SCStreamConfiguration()
+        let scale = min(1.0, Double(maxWidth) / Double(display.width))
+        config.width = max(1, Int(Double(display.width) * scale))
+        config.height = max(1, Int(Double(display.height) * scale))
+        config.showsCursor = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let data = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+            throw HelperError.captureFailed("encode")
+        }
+        return data
+    }
+}

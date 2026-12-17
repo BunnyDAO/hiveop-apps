@@ -15,6 +15,7 @@ import { createBridgeHost } from './bridgeHost';
 import { windowChrome } from './windowChrome';
 import { installDevicesUi } from './devicesUi';
 import { checkMedia, requestMedia, type MediaAccessDeps } from './mediaAccess';
+import { createComputerHelperHost } from './computerHelperHost';
 
 const APP_ID = 'io.hiveop.desktop';
 const RETRY_SCHEME = 'hiveop-retry:';
@@ -214,6 +215,7 @@ if (!app.requestSingleInstanceLock()) {
     startShell();
     setLocalAgentCounter(() => bridgeHost.localAgents());
     void bridgeHost.start();
+    startComputerHelper();
     setDevicesAction(() => devicesUi.openDevices());
     // Smoke runs never poll the owner's real bridge.
     if (!SMOKE || process.env.HIVEOP_BRIDGE_HOME) devicesUi.start();
@@ -227,7 +229,26 @@ if (!app.requestSingleInstanceLock()) {
     shellUpdater.stop();
     devicesUi.stop();
     bridgeHost.stop();
+    computerHelper?.stop();
   }); // stops only the bridge this app started
+}
+
+/** ADR-0062 (cch-01): the helper that will hold the screen / accessibility grants. Asks for nothing yet. */
+let computerHelper: ReturnType<typeof createComputerHelperHost> | null = null;
+function startComputerHelper(): void {
+  if (process.platform !== 'darwin' || SMOKE) return;
+  computerHelper = createComputerHelperHost({
+    userData: app.getPath('userData'),
+    packaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appRoot: app.getAppPath(),
+    log: (m) => console.log(`[computer] ${m}`),
+  });
+  if (!computerHelper.available()) return void console.log('[computer] helper not built; skipped');
+  void computerHelper.start().then(async () => {
+    const s = await computerHelper!.request('status');
+    console.log(`[computer] helper status ${JSON.stringify(s)}`);
+  });
 }
 
 /** Mac: the site's mic/camera checks report macOS's setting; a click asks macOS (see mediaAccess). */

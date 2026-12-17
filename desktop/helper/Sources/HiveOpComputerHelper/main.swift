@@ -1,0 +1,73 @@
+import Darwin
+import Foundation
+import HelperCore
+
+// HiveOp Computer Helper — `--socket <path>`. Line-delimited JSON over a Unix
+// socket that only this user can open (0600 in a 0700 folder the app made).
+// Exits when its parent (the HiveOp app) goes away.
+
+func fail(_ msg: String) -> Never {
+    FileHandle.standardError.write(Data("hiveop-helper: \(msg)\n".utf8))
+    exit(2)
+}
+
+let args = CommandLine.arguments
+guard let i = args.firstIndex(of: "--socket"), i + 1 < args.count else { fail("usage: --socket <path>") }
+let socketPath = args[i + 1]
+guard socketPath.utf8.count < 104 else { fail("socket path too long") }
+
+let handler = Handler(system: MacSystem())
+let parent = getppid()
+
+unlink(socketPath)
+let server = socket(AF_UNIX, SOCK_STREAM, 0)
+guard server >= 0 else { fail("socket") }
+var addr = sockaddr_un()
+addr.sun_family = sa_family_t(AF_UNIX)
+withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+    _ = socketPath.utf8CString.withUnsafeBytes { src in memcpy(buf.baseAddress!, src.baseAddress!, min(buf.count - 1, src.count)) }
+}
+let bound = withUnsafePointer(to: &addr) { p in
+    p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(server, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+}
+guard bound == 0 else { fail("bind \(errno)") }
+chmod(socketPath, 0o600)
+guard listen(server, 8) == 0 else { fail("listen") }
+
+/// Serves one connection: read lines, answer each (answers may interleave; ids match them).
+func serve(_ fd: Int32) {
+    let out = NSLock()
+    var pending = Data()
+    var chunk = [UInt8](repeating: 0, count: 8192)
+    while true {
+        let n = read(fd, &chunk, chunk.count)
+        if n <= 0 { break }
+        pending.append(contentsOf: chunk[0..<n])
+        if pending.count > Handler.maxLineBytes * 4 { break } // a peer that never sends a newline
+        while let nl = pending.firstIndex(of: 0x0A) {
+            let line = String(decoding: pending[pending.startIndex..<nl], as: UTF8.self)
+            pending.removeSubrange(pending.startIndex...nl)
+            Task {
+                let reply = await handler.handle(line: line) + "\n"
+                out.withLock {
+                    _ = reply.utf8CString.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count - 1) }
+                }
+            }
+        }
+    }
+    close(fd)
+}
+
+Thread.detachNewThread {
+    while true {
+        let fd = accept(server, nil, nil)
+        if fd < 0 { continue }
+        Thread.detachNewThread { serve(fd) }
+    }
+}
+
+// Parent watch: an orphaned helper must not keep holding the grants.
+Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+    if getppid() != parent { unlink(socketPath); exit(0) }
+}
+RunLoop.main.run()

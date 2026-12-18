@@ -8,4 +8,6 @@ cd "$(dirname "$0")/../helper"
 swift build -c release --arch arm64 --arch x86_64
 mkdir -p dist
 cp ".build/apple/Products/Release/HiveOp Computer Helper" "dist/HiveOp Computer Helper"
+cp ".build/apple/Products/Release/HiveOp Listener" "dist/HiveOp Listener"
 lipo -info "dist/HiveOp Computer Helper"
+lipo -info "dist/HiveOp Listener"

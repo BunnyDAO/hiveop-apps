@@ -9,12 +9,13 @@ import { resolveSiteUrl, userAgentFor } from './site';
 import { openAppPopup } from './popup';
 import { createAuthBounce } from './authBounce';
 import { randomBytes } from 'node:crypto';
-import { setControlBarAction, setComputerGrants, attachWindow, declineTakeoverPref, setDevicesAction, installShell, isTakeoverDeclined, setBridgeStatus, setBridgeUpdatePending, setLocalAgentCounter, setUpdateActions, setUpdateState, startShell } from './shell';
+import { loadPrefs, savePrefs, setWakeWordAction, setControlBarAction, setComputerGrants, attachWindow, declineTakeoverPref, setDevicesAction, installShell, isTakeoverDeclined, setBridgeStatus, setBridgeUpdatePending, setLocalAgentCounter, setUpdateActions, setUpdateState, startShell } from './shell';
 import { createShellUpdater } from './shellUpdaterHost';
 import { createBridgeHost } from './bridgeHost';
 import { windowChrome } from './windowChrome';
 import { installDevicesUi } from './devicesUi';
 import { checkMedia, requestMedia, type MediaAccessDeps } from './mediaAccess';
+import { createWakeListener, listenerPath } from './wakeListener';
 import { createComputerHelperHost, helperSocketEnv, helperSocketPath } from './computerHelperHost';
 import { parseGrants, type Grants } from './computerMenu';
 import { isGrantName } from './computerGrantsApi';
@@ -250,6 +251,20 @@ if (!app.requestSingleInstanceLock()) {
       const acc = commandBar.install();
       const bar = commandBar;
       setControlBarAction(() => bar.toggle(), acc);
+      // "HiveOp" / "Hey HiveOp" (owner 2026-12-18), off until the tray checkbox turns it on.
+      const wake = createWakeListener({
+        bin: listenerPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot: app.getAppPath() }),
+        onWake: (rest) => bar.wake(rest),
+        onFatal: (reason) => {
+          console.log(`[wake] off: ${reason}`);
+          savePrefs({ ...loadPrefs(), wakeWord: false });
+          setWakeWordAction((on) => wake.set(on));
+        },
+        log: (m) => console.log(`[wake] ${m}`),
+      });
+      setWakeWordAction((on) => wake.set(on));
+      wake.set(loadPrefs().wakeWord);
+      wakeStop = () => wake.set(false);
       // A Mac task started from HiveOp: hide HiveOp so the app you were in is in
       // front (the bridge stops a task while HiveOp is the front app).
       ipcMain.on('hiveop:hide-for-task', (e) => {
@@ -257,6 +272,9 @@ if (!app.requestSingleInstanceLock()) {
         if (!own) return;
         bar.hide();
         app.hide();
+        // The bar comes back without focus so the task's progress stays in view
+        // (owner 2026-12-18: it "just disappeared"). Never activates HiveOp.
+        setTimeout(() => bar.showInactive(), 350);
       });
       // The main window's own "Control this Mac" button (arena header) opens the same bar.
       ipcMain.on('hiveop:bar-open', (e) => {
@@ -276,8 +294,11 @@ if (!app.requestSingleInstanceLock()) {
     bridgeHost.stop();
     computerHelper?.stop();
     commandBar?.dispose();
+    wakeStop?.();
   }); // stops only the bridge this app started
 }
+
+let wakeStop: (() => void) | null = null;
 
 /** ADR-0062 (cch-01): the helper that will hold the screen / accessibility grants. Asks for nothing yet. */
 let computerHelper: ReturnType<typeof createComputerHelperHost> | null = null;

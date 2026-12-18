@@ -90,7 +90,16 @@ if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-si
     // A Mac task is starting from this window: step out of the way (main checks the sender).
     hideForTask: () => ipcRenderer.send('hiveop:hide-for-task'),
     ...(arg('hiveop-control-bar') === '1'
-      ? { controlBar: Object.freeze({ resize: (h: number) => ipcRenderer.send('hiveop:bar-resize', h), hide: () => ipcRenderer.send('hiveop:bar-hide') }) }
+      ? { controlBar: Object.freeze({
+          resize: (h: number) => ipcRenderer.send('hiveop:bar-resize', h),
+          hide: () => ipcRenderer.send('hiveop:bar-hide'),
+          // The "HiveOp" wake cue: the words said after it ('' = start the mic).
+          onVoice: (cb: (rest: string) => void) => {
+            const fn = (_e: unknown, rest: unknown) => cb(typeof rest === 'string' ? rest : '');
+            ipcRenderer.on('hiveop:bar-voice', fn);
+            return () => { ipcRenderer.removeListener('hiveop:bar-voice', fn); };
+          },
+        }) }
       : {}),
   }));
 }

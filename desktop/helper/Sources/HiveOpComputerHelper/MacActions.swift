@@ -61,6 +61,21 @@ enum MacActions {
             }
         case let .type(text):
             let units = Array(text.utf16)
+            // Short text one key at a time, like a keyboard: some apps (Calculator)
+            // drop all but the first character of a multi-character event, and the
+            // model then saw half its input and redid it (measured 2026-12-18).
+            if units.count <= 64 {
+                for u in units {
+                    for down in [true, false] {
+                        let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
+                        var one = u
+                        e?.keyboardSetUnicodeString(stringLength: 1, unicodeString: &one)
+                        e?.post(tap: .cghidEventTap)
+                    }
+                    try? await Task.sleep(nanoseconds: 4_000_000)
+                }
+                return
+            }
             var i = 0
             while i < units.count {
                 let chunk = Array(units[i..<min(i + 16, units.count)])

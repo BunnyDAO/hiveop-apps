@@ -45,7 +45,7 @@ export function barHeight(asked: unknown): number | null {
   return n === null ? null : Math.min(BAR_MAX_HEIGHT, Math.max(BAR_HEIGHT, n));
 }
 
-export function createCommandBar(deps: BarDeps): { install(): string | null; toggle(): void; dispose(): void; owns(wc: Electron.WebContents): boolean; resize(h: unknown): void; hide(): void } {
+export function createCommandBar(deps: BarDeps): { install(): string | null; toggle(): void; dispose(): void; owns(wc: Electron.WebContents): boolean; resize(h: unknown): void; hide(): void; wake(rest: string): void; showInactive(): void } {
   let w: BrowserWindow | null = null;
   let bound: string | null = null;
 
@@ -118,6 +118,21 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
     },
     hide() {
       if (w && !w.isDestroyed()) w.hide();
+    },
+    /** "HiveOp" was said: the bar opens and runs the words after it, or starts its mic. */
+    wake(rest) {
+      if (!w || w.isDestroyed()) w = make();
+      const bar = w;
+      const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      if (!bar.isVisible()) bar.setBounds(barBounds(at.workArea));
+      bar.show();
+      bar.focus();
+      const send = () => bar.webContents.send('hiveop:bar-voice', rest);
+      if (bar.webContents.isLoading()) bar.webContents.once('did-finish-load', () => setTimeout(send, 400)); else send();
+    },
+    /** Back on screen without taking focus (a task's status while it runs in another app). */
+    showInactive() {
+      if (w && !w.isDestroyed()) w.showInactive();
     },
     install() {
       bound = pickAccelerator((acc) => globalShortcut.register(acc, toggle));

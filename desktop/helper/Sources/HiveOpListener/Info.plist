@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>HiveOp Listener</string>
+  <key>CFBundleName</key><string>HiveOp Listener</string>
+  <key>NSMicrophoneUsageDescription</key><string>HiveOp listens for "HiveOp" so you can start a task by voice.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>HiveOp recognizes "HiveOp" on this Mac so you can start a task by voice.</string>
+</dict>
+</plist>

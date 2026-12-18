@@ -67,6 +67,13 @@ export function setControlBarAction(fn: () => void, accelerator: string | null =
   if (tray) tray.setContextMenu(buildMenu(loadPrefs()));
 }
 
+/** "HiveOp" wake cue: the tray checkbox applies it (main wires the listener). */
+let applyWakeWord: ((on: boolean) => void) | null = null;
+export function setWakeWordAction(fn: (on: boolean) => void): void {
+  applyWakeWord = fn;
+  if (tray) tray.setContextMenu(buildMenu(loadPrefs()));
+}
+
 export function setDevicesAction(fn: () => void): void {
   openDevices = fn;
   if (tray) tray.setContextMenu(buildMenu(loadPrefs()));
@@ -81,7 +88,7 @@ export function setBridgeUpdatePending(v: string | null): void {
 
 const prefsFile = (): string => path.join(app.getPath('userData'), 'prefs.json');
 
-function loadPrefs(): Prefs {
+export function loadPrefs(): Prefs {
   try {
     return parsePrefs(fs.readFileSync(prefsFile(), 'utf8'));
   } catch {
@@ -89,7 +96,7 @@ function loadPrefs(): Prefs {
   }
 }
 
-function savePrefs(p: Prefs): void {
+export function savePrefs(p: Prefs): void {
   try {
     fs.mkdirSync(path.dirname(prefsFile()), { recursive: true });
     fs.writeFileSync(prefsFile(), serializePrefs(p));
@@ -181,6 +188,15 @@ function buildMenu(prefs: Prefs): Menu {
   return Menu.buildFromTemplate([
     { label: 'Open HiveOp', click: () => showMainWindow() },
     ...(openControlBar ? [{ label: 'Control this Mac', ...(controlBarAccelerator ? { accelerator: controlBarAccelerator } : {}), click: () => openControlBar?.() }] : []),
+    ...(applyWakeWord ? [{
+      label: 'Listen for “HiveOp”',
+      type: 'checkbox' as const,
+      checked: prefs.wakeWord,
+      click: (item: Electron.MenuItem) => {
+        savePrefs({ ...loadPrefs(), wakeWord: item.checked });
+        applyWakeWord?.(item.checked);
+      },
+    }] : []),
     { type: 'separator' },
     ...updRow,
     { label: bridgeStatusLine(trayBridge.state), enabled: false },

@@ -332,11 +332,37 @@ export function createBridgeHost(o: BridgeHostOptions): BridgeHost {
     backoffMs: retryDelayMs,
     pollMs: 1500,
     startTimeoutMs: 30_000,
+    // A managed bridge an earlier run left behind: found by the port, so it can be updated too.
+    findPid: () => findCliPid(),
+    killPid: (pid) => {
+      try {
+        process.kill(pid); // exact pid only
+      } catch {
+        /* already gone */
+      }
+    },
   });
+  /** The managed bridge's version: the one we spawned, else the adopted one /discovery reports. */
+  const managedVersion = (): string | undefined => {
+    if (runningVersion) return runningVersion;
+    const st = supervisor.state();
+    return st.kind === 'running' && st.owner === 'managed' ? st.version : undefined;
+  };
+  const appLog = (line: string): void => {
+    try {
+      fs.mkdirSync(path.dirname(logFile), { recursive: true });
+      fs.appendFileSync(logFile, `[app] ${new Date().toISOString()} ${line}\n`);
+    } catch {
+      /* logging never breaks the app */
+    }
+  };
 
   const updater = createUpdater({
     check: async () => {
-      if (!runningVersion) throw new Error('no managed bridge to update'); // a CLI bridge is not ours to update
+      if (!managedVersion()) {
+        appLog('bridge update check skipped: no managed bridge running');
+        throw new Error('no managed bridge to update'); // a CLI bridge is not ours to update
+      }
       if (updateTarball && updateVersion) {
         const bytes = fs.readFileSync(updateTarball);
         const fake: InstallerDeps = {
@@ -346,12 +372,17 @@ export function createBridgeHost(o: BridgeHostOptions): BridgeHost {
         };
         return installBridge(bridgeRoot, fake);
       }
-      return installBridge(bridgeRoot, installerDeps);
+      const r = await installBridge(bridgeRoot, installerDeps);
+      appLog(`bridge update check: ${r.status}${'version' in r && r.version ? ` ${r.version}` : ''}${r.status === 'refused' ? ` (${r.reason})` : ''} (running ${managedVersion()})`);
+      return r;
     },
     current: () => readCurrent(bridgeRoot)?.version,
-    running: () => runningVersion,
+    running: () => managedVersion(),
     agents: () => supervisor.localAgents(),
-    restart: () => supervisor.restart(),
+    restart: () => {
+      appLog(`bridge update: restarting ${managedVersion()} -> ${readCurrent(bridgeRoot)?.version}`);
+      supervisor.restart();
+    },
     onPending: (v) => o.onUpdatePending?.(v),
     schedule: (fn, ms) => {
       const t = setTimeout(fn, ms);

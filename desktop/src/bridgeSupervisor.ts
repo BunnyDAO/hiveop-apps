@@ -32,6 +32,15 @@ export interface SupervisorDeps {
   backoffMs(attempt: number): number;
   pollMs: number;
   startTimeoutMs: number;
+  /**
+   * The pid listening on the bridge port, for a MANAGED bridge this app did
+   * not spawn (one an earlier run left behind). With it the supervisor counts
+   * that bridge's agents and can restart it for an update; without it such a
+   * bridge is never touched.
+   */
+  findPid?(): Promise<number | null>;
+  /** Stop one exact pid (never a pattern). */
+  killPid?(pid: number): void;
 }
 
 export const EXIT_TOKEN_REFUSED = 2;
@@ -57,6 +66,8 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   let state: BridgeState = { kind: 'none' };
   let agents = 0;
   let child: Child | null = null;
+  /** A managed bridge an earlier run left behind (we did not spawn it): its pid. */
+  let adopted: number | null = null;
   let attempt = 0;
   let restarting = false;
   let stopped = true;
@@ -166,9 +177,20 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
           const d = await deps.discover();
           if (my !== gen) return;
           if (!d) {
+            adopted = null;
+            agents = 0;
             clearTimers();
             await settle();
             return;
+          }
+          if (d.managed && deps.findPid) {
+            const pid = await deps.findPid().catch(() => null);
+            if (my !== gen) return;
+            adopted = pid;
+            agents = pid ? await deps.countAgents(pid).catch(() => 0) : 0;
+            if (my !== gen) return;
+          } else {
+            adopted = null;
           }
         }
         if (owned && owned.pid !== undefined) {
@@ -204,9 +226,20 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       }
     },
     restart() {
-      if (stopped || !child) return;
-      restarting = true;
-      child.kill();
+      if (stopped) return;
+      if (child) {
+        restarting = true;
+        child.kill();
+        return;
+      }
+      // A managed bridge left by an earlier run: stop that exact pid; the
+      // running watch sees the port go quiet and starts ours from `current`.
+      if (adopted !== null && deps.killPid && state.kind === 'running' && state.owner === 'managed') {
+        const pid = adopted;
+        adopted = null;
+        agents = 0;
+        deps.killPid(pid);
+      }
     },
     async recheck() {
       if (stopped || child) return;
@@ -220,6 +253,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       clearTimers();
       const c = child;
       child = null;
+      adopted = null;
       agents = 0;
       c?.kill();
       set({ kind: 'none' });

@@ -254,3 +254,37 @@ describe('bridge supervisor — restart and recheck (dsk-11/12)', () => {
     expect(h.sup.state()).toEqual({ kind: 'starting' });
   });
 });
+
+describe('bridge supervisor — a managed bridge left by an earlier run (adopted)', () => {
+  it('counts its agents by pid, and restart stops that exact pid then starts ours', async () => {
+    const killed: number[] = [];
+    const h = harness({ findPid: async () => 4242, killPid: (pid) => killed.push(pid) });
+    h.setDiscovery({ managed: true, version: '0.8.61' });
+    h.setAgents(2);
+    await h.sup.start();
+    await h.advance(1000);
+    expect(h.sup.state()).toEqual({ kind: 'running', owner: 'managed', version: '0.8.61' });
+    expect(h.sup.localAgents()).toBe(2);
+    h.sup.restart();
+    expect(killed).toEqual([4242]);
+    expect(h.sup.localAgents()).toBe(0);
+    h.setDiscovery(null);
+    await h.advance(1000);
+    expect(h.children).toHaveLength(1);
+  });
+
+  it('never kills a CLI bridge, nor an adopted one without a pid', async () => {
+    const killed: number[] = [];
+    const h = harness({ findPid: async () => null, killPid: (pid) => killed.push(pid) });
+    h.setDiscovery({ managed: true, version: '0.8.61' });
+    await h.sup.start();
+    await h.advance(1000);
+    h.sup.restart();
+    const c = harness({ findPid: async () => 7, killPid: (pid) => killed.push(pid) });
+    c.setDiscovery({ managed: false });
+    await c.sup.start();
+    await c.advance(1000);
+    c.sup.restart();
+    expect(killed).toEqual([]);
+  });
+});

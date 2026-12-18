@@ -223,6 +223,20 @@ if (!app.requestSingleInstanceLock()) {
     void bridgeHost.start();
     startComputerHelper();
     setDevicesAction(() => devicesUi.openDevices());
+    // The app's own windows pair with this Mac without the "Allow a new device?" prompt:
+    // the request must come from the main window or the control bar, showing the site.
+    ipcMain.handle('hiveop:approve-own-pairing', (e, a: unknown) => {
+      const own = (!!win && !win.isDestroyed() && e.sender === win.webContents) || !!commandBar?.owns(e.sender);
+      let onSite = false;
+      try {
+        onSite = new URL(e.sender.getURL()).origin === site.origin;
+      } catch {
+        onSite = false;
+      }
+      const o = a as { keyId?: unknown; code?: unknown } | null;
+      if (!own || !onSite || typeof o?.keyId !== 'string' || typeof o?.code !== 'string') return false;
+      return devicesUi.approveOwn(o.keyId, o.code);
+    });
     // Smoke runs never poll the owner's real bridge.
     if (!SMOKE || process.env.HIVEOP_BRIDGE_HOME) devicesUi.start();
     setUpdateActions({
@@ -236,6 +250,12 @@ if (!app.requestSingleInstanceLock()) {
       commandBar.install();
       const bar = commandBar;
       setControlBarAction(() => bar.toggle());
+      ipcMain.on('hiveop:bar-resize', (e, h: unknown) => {
+        if (bar.owns(e.sender)) bar.resize(h);
+      });
+      ipcMain.on('hiveop:bar-hide', (e) => {
+        if (bar.owns(e.sender)) bar.hide();
+      });
     }
   });
   app.on('will-quit', () => {

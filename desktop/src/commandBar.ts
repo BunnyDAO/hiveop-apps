@@ -9,8 +9,10 @@ import path from 'node:path';
 import { decide } from './navPolicy';
 
 export const BAR_ACCELERATOR = 'Alt+Shift+H';
-export const BAR_WIDTH = 640;
-export const BAR_HEIGHT = 300;
+export const BAR_WIDTH = 600;
+/** One slim line (Spotlight-like); the page asks for more only while a task is shown. */
+export const BAR_HEIGHT = 60;
+export const BAR_MAX_HEIGHT = 420;
 /** Gap below the menu bar. */
 const TOP_GAP = 12;
 
@@ -23,7 +25,7 @@ export interface BarDeps {
 /** Where the bar sits on a display's work area: centred, near the top. Pure. */
 export function barBounds(work: { x: number; y: number; width: number; height: number }): { x: number; y: number; width: number; height: number } {
   const width = Math.min(BAR_WIDTH, Math.max(320, work.width - 32));
-  const height = Math.min(BAR_HEIGHT, Math.max(160, work.height - 32));
+  const height = Math.min(BAR_HEIGHT, Math.max(48, work.height - 32));
   return { x: Math.round(work.x + (work.width - width) / 2), y: work.y + TOP_GAP, width, height };
 }
 
@@ -31,7 +33,13 @@ export function barUrl(siteOrigin: string): string {
   return `${siteOrigin.replace(/\/$/, '')}/bar`;
 }
 
-export function createCommandBar(deps: BarDeps): { install(): boolean; toggle(): void; dispose(): void } {
+/** The height the page asked for, clamped. Pure. */
+export function barHeight(asked: unknown): number | null {
+  const n = typeof asked === 'number' && Number.isFinite(asked) ? Math.round(asked) : null;
+  return n === null ? null : Math.min(BAR_MAX_HEIGHT, Math.max(BAR_HEIGHT, n));
+}
+
+export function createCommandBar(deps: BarDeps): { install(): boolean; toggle(): void; dispose(): void; owns(wc: Electron.WebContents): boolean; resize(h: unknown): void; hide(): void } {
   let w: BrowserWindow | null = null;
 
   function make(): BrowserWindow {
@@ -46,8 +54,10 @@ export function createCommandBar(deps: BarDeps): { install(): boolean; toggle():
       fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      hasShadow: true,
-      backgroundColor: '#0b1118',
+      hasShadow: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      roundedCorners: true,
       title: 'Control this Mac',
       webPreferences: {
         contextIsolation: true,
@@ -92,6 +102,16 @@ export function createCommandBar(deps: BarDeps): { install(): boolean; toggle():
   }
 
   return {
+    owns: (wc) => !!w && !w.isDestroyed() && w.webContents === wc,
+    resize(h) {
+      const height = barHeight(h);
+      if (!w || w.isDestroyed() || height === null) return;
+      const b = w.getBounds();
+      if (b.height !== height) w.setBounds({ ...b, height });
+    },
+    hide() {
+      if (w && !w.isDestroyed()) w.hide();
+    },
     install() {
       const ok = globalShortcut.register(BAR_ACCELERATOR, toggle);
       deps.log(ok ? `control bar on ${BAR_ACCELERATOR}` : `control bar: ${BAR_ACCELERATOR} is taken by another app`);

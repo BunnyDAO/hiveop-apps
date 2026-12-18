@@ -40,6 +40,12 @@ export interface DevicesUi {
   stop(): void;
   openDevices(): void;
   /** Test/screenshot seams. */
+  /**
+   * The app's OWN window (main or control bar) pairing with this Mac: approve
+   * its key with the code it computed, with no "Allow a new device?" prompt.
+   * The caller vouches the request came from the app's own site window.
+   */
+  approveOwn(keyId: string, code: string): Promise<boolean>;
   approvalWindow(): BrowserWindow | null;
   devicesWindow(): BrowserWindow | null;
   watcher: PairingWatcher;
@@ -53,7 +59,9 @@ export function installDevicesUi(o: DevicesUiOptions): DevicesUi {
   let approvalWin: BrowserWindow | null = null;
   let devicesWin: BrowserWindow | null = null;
   let view: ApprovalView | null = null;
-  const queue: { pairingId: string; name: string }[] = [];
+  const queue: { pairingId: string; name: string; keyId: string }[] = [];
+  /** Keys the app's own windows are pairing: never asked about. */
+  const ownKeys = new Set<string>();
   const handled = new Set<string>(); // denied or tried once: never asked about again
 
   const live = (w: BrowserWindow | null): w is BrowserWindow => !!w && !w.isDestroyed();
@@ -142,8 +150,8 @@ export function installDevicesUi(o: DevicesUiOptions): DevicesUi {
       return () => clearTimeout(t);
     },
     onNew: (p) => {
-      if (handled.has(p.pairingId)) return;
-      queue.push({ pairingId: p.pairingId, name: p.name });
+      if (handled.has(p.pairingId) || ownKeys.has(p.keyId)) return;
+      queue.push({ pairingId: p.pairingId, name: p.name, keyId: p.keyId });
       if (!view) next();
     },
     onGone: (id) => {
@@ -253,6 +261,46 @@ export function installDevicesUi(o: DevicesUiOptions): DevicesUi {
           w.focus();
         }
       });
+    },
+    async approveOwn(keyId, code) {
+      if (!/^\d{6}$/.test(code) || !keyId) return false;
+      ownKeys.add(keyId);
+      // Drop any prompt already queued or showing for this key.
+      for (let i = queue.length - 1; i >= 0; i--) if (queue[i].keyId === keyId) queue.splice(i, 1);
+      if (view?.kind === 'ask' && watcher.get(view.pairingId)?.keyId === keyId) {
+        handled.add(view.pairingId);
+        view = null;
+        next();
+      }
+      const info = readControlInfo(o.dir());
+      if (!info) return false;
+      // The pending request lands a moment after the page shows its code.
+      for (let i = 0; i < 30; i++) {
+        let pending: Awaited<ReturnType<typeof fetchPending>> = [];
+        try {
+          pending = await fetchPending(info);
+        } catch {
+          return false;
+        }
+        const hit = pending.find((p) => p.keyId === keyId);
+        if (hit) {
+          handled.add(hit.pairingId);
+          let r: ApproveResult | Error;
+          try {
+            r = await approveCode(info, code, hit.pairingId);
+          } catch (err) {
+            r = err instanceof Error ? err : new Error(String(err));
+          }
+          const ok = approvalOutcome(r).kind === 'approved';
+          if (ok) {
+            refreshList();
+            void watcher.poll();
+          }
+          return ok;
+        }
+        await new Promise((res) => setTimeout(res, 500));
+      }
+      return false;
     },
     approvalWindow: () => (live(approvalWin) ? approvalWin : null),
     devicesWindow: () => (live(devicesWin) ? devicesWin : null),

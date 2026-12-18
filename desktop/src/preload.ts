@@ -81,7 +81,12 @@ if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-si
     }));
   contextBridge.exposeInMainWorld('hiveopDesktop', Object.freeze({
     ...desktop,
-    capabilities: Object.freeze([...desktop.capabilities, 'local-checkout']),
+    capabilities: Object.freeze([...desktop.capabilities, 'local-checkout', 'own-pairing', ...(arg('hiveop-control-bar') === '1' ? ['control-bar'] : [])]),
     localCheckout: (repo: string) => ipcRenderer.invoke('hiveop:local-checkout', repo),
+    // Pair this app window with this Mac: no prompt (main checks the sender and origin).
+    approveOwnPairing: (keyId: string, code: string) => ipcRenderer.invoke('hiveop:approve-own-pairing', { keyId, code }) as Promise<boolean>,
+    ...(arg('hiveop-control-bar') === '1'
+      ? { controlBar: Object.freeze({ resize: (h: number) => ipcRenderer.send('hiveop:bar-resize', h), hide: () => ipcRenderer.send('hiveop:bar-hide') }) }
+      : {}),
   }));
 }

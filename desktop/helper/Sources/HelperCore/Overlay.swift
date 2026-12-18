@@ -10,6 +10,8 @@ public enum Brand {
 /// actions name them.
 public enum OverlayCommand: Equatable, Sendable {
     case show(x: Double, y: Double, label: String?)
+    /// A labelled box around a region (pointing: "here is the Share button").
+    case box(x: Double, y: Double, w: Double, h: Double, label: String?)
     case move(x: Double, y: Double)
     case hide
 
@@ -22,12 +24,21 @@ public enum OverlayCommand: Equatable, Sendable {
         case "show":
             guard let (x, y) = point(o) else { return nil }
             let label = (o["label"] as? String).map { String($0.prefix(maxLabel)) }
+            if o["w"] != nil || o["h"] != nil {
+                guard let w = size(o["w"]), let h = size(o["h"]) else { return nil }
+                return .box(x: x, y: y, w: w, h: h, label: label)
+            }
             return .show(x: x, y: y, label: label)
         case "move":
             guard let (x, y) = point(o) else { return nil }
             return .move(x: x, y: y)
         default: return nil
         }
+    }
+
+    private static func size(_ v: Any?) -> Double? {
+        guard let n = v as? NSNumber, !(v is String), n.doubleValue.isFinite, n.doubleValue >= 4, n.doubleValue <= bound else { return nil }
+        return n.doubleValue
     }
 
     private static func point(_ o: [String: Any]) -> (Double, Double)? {

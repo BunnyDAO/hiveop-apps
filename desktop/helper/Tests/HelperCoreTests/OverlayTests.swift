@@ -45,6 +45,11 @@ func send(_ line: String, _ sys: OverlayRecorder) async -> [String: Any] {
 
     @Test func labelsAreShortAndOptional() {
         #expect(OverlayCommand.parse(["action": "show", "x": 1, "y": 2]) == .show(x: 1, y: 2, label: nil))
+        // Pointing at a region: w and h make it a box; a bad or tiny size is refused.
+        #expect(OverlayCommand.parse(["action": "show", "x": 10, "y": 20, "w": 90, "h": 45, "label": "Share"]) == .box(x: 10, y: 20, w: 90, h: 45, label: "Share"))
+        #expect(OverlayCommand.parse(["action": "show", "x": 10, "y": 20, "w": 90]) == nil)
+        #expect(OverlayCommand.parse(["action": "show", "x": 10, "y": 20, "w": 2, "h": 45]) == nil)
+        #expect(OverlayCommand.parse(["action": "show", "x": 10, "y": 20, "w": "90", "h": 45]) == nil)
         let long = String(repeating: "x", count: 200)
         #expect(OverlayCommand.parse(["action": "show", "x": 1, "y": 2, "label": long]) == .show(x: 1, y: 2, label: String(long.prefix(80))))
     }

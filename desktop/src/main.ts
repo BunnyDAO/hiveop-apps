@@ -9,7 +9,7 @@ import { resolveSiteUrl, userAgentFor } from './site';
 import { openAppPopup } from './popup';
 import { createAuthBounce } from './authBounce';
 import { randomBytes } from 'node:crypto';
-import { setComputerGrants, attachWindow, declineTakeoverPref, setDevicesAction, installShell, isTakeoverDeclined, setBridgeStatus, setBridgeUpdatePending, setLocalAgentCounter, setUpdateActions, setUpdateState, startShell } from './shell';
+import { setControlBarAction, setComputerGrants, attachWindow, declineTakeoverPref, setDevicesAction, installShell, isTakeoverDeclined, setBridgeStatus, setBridgeUpdatePending, setLocalAgentCounter, setUpdateActions, setUpdateState, startShell } from './shell';
 import { createShellUpdater } from './shellUpdaterHost';
 import { createBridgeHost } from './bridgeHost';
 import { windowChrome } from './windowChrome';
@@ -18,6 +18,7 @@ import { checkMedia, requestMedia, type MediaAccessDeps } from './mediaAccess';
 import { createComputerHelperHost, helperSocketEnv, helperSocketPath } from './computerHelperHost';
 import { parseGrants, type Grants } from './computerMenu';
 import { isGrantName } from './computerGrantsApi';
+import { createCommandBar } from './commandBar';
 
 const APP_ID = 'io.hiveop.desktop';
 const RETRY_SCHEME = 'hiveop-retry:';
@@ -42,6 +43,7 @@ app.setAppUserModelId(APP_ID);
 app.userAgentFallback = userAgentFor(app.userAgentFallback, app.getVersion());
 
 let win: BrowserWindow | null = null;
+let commandBar: ReturnType<typeof createCommandBar> | null = null;
 let attempt = 0;
 let retryTimer: NodeJS.Timeout | null = null;
 let probing = false;
@@ -228,12 +230,20 @@ if (!app.requestSingleInstanceLock()) {
       restart: () => shellUpdater.restart(),
     });
     shellUpdater.start();
+    // The floating "Control your Mac" bar (⌥⇧H): Mac only, never in smoke runs.
+    if (process.platform === 'darwin' && !SMOKE) {
+      commandBar = createCommandBar({ siteOrigin: site.origin, preload: path.join(__dirname, 'preload.js'), log: (m) => console.log(`[bar] ${m}`) });
+      commandBar.install();
+      const bar = commandBar;
+      setControlBarAction(() => bar.toggle());
+    }
   });
   app.on('will-quit', () => {
     shellUpdater.stop();
     devicesUi.stop();
     bridgeHost.stop();
     computerHelper?.stop();
+    commandBar?.dispose();
   }); // stops only the bridge this app started
 }
 

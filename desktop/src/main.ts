@@ -244,12 +244,24 @@ if (!app.requestSingleInstanceLock()) {
       restart: () => shellUpdater.restart(),
     });
     shellUpdater.start();
-    // The floating "Control your Mac" bar (⌥⇧H): Mac only, never in smoke runs.
+    // The floating "Control your Mac" bar (⌥Space, else ⌥⇧H): Mac only, never in smoke runs.
     if (process.platform === 'darwin' && !SMOKE) {
       commandBar = createCommandBar({ siteOrigin: site.origin, preload: path.join(__dirname, 'preload.js'), log: (m) => console.log(`[bar] ${m}`) });
-      commandBar.install();
+      const acc = commandBar.install();
       const bar = commandBar;
-      setControlBarAction(() => bar.toggle());
+      setControlBarAction(() => bar.toggle(), acc);
+      // A Mac task started from HiveOp: hide HiveOp so the app you were in is in
+      // front (the bridge stops a task while HiveOp is the front app).
+      ipcMain.on('hiveop:hide-for-task', (e) => {
+        const own = (!!win && !win.isDestroyed() && e.sender === win.webContents) || bar.owns(e.sender);
+        if (!own) return;
+        bar.hide();
+        app.hide();
+      });
+      // The main window's own "Control this Mac" button (arena header) opens the same bar.
+      ipcMain.on('hiveop:bar-open', (e) => {
+        if (!!win && !win.isDestroyed() && e.sender === win.webContents) bar.toggle();
+      });
       ipcMain.on('hiveop:bar-resize', (e, h: unknown) => {
         if (bar.owns(e.sender)) bar.resize(h);
       });

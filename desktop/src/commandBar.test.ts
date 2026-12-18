@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ BrowserWindow: class {}, globalShortcut: {}, screen: {} }));
-import { barBounds, barHeight, barUrl } from './commandBar';
+import { barBounds, barHeight, barUrl, pickAccelerator } from './commandBar';
 
 describe('control bar placement', () => {
   it('centres near the top of the display under the pointer', () => {
@@ -23,5 +23,15 @@ describe('control bar height', () => {
     expect(barHeight(10)).toBe(60);
     expect(barHeight(9999)).toBe(420);
     expect(barHeight('x')).toBeNull();
+  });
+});
+
+describe('control bar shortcut', () => {
+  it('takes ⌥Space when free', () => {
+    expect(pickAccelerator(() => true)).toBe('Alt+Space');
+  });
+  it('falls back to ⌥⇧H when another app owns ⌥Space, else none', () => {
+    expect(pickAccelerator((a) => a !== 'Alt+Space')).toBe('Alt+Shift+H');
+    expect(pickAccelerator(() => false)).toBeNull();
   });
 });

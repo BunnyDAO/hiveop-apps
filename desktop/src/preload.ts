@@ -81,10 +81,14 @@ if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-si
     }));
   contextBridge.exposeInMainWorld('hiveopDesktop', Object.freeze({
     ...desktop,
-    capabilities: Object.freeze([...desktop.capabilities, 'local-checkout', 'own-pairing', ...(arg('hiveop-control-bar') === '1' ? ['control-bar'] : [])]),
+    capabilities: Object.freeze([...desktop.capabilities, 'local-checkout', 'own-pairing', ...(process.platform === 'darwin' ? ['open-control-bar', 'hide-for-task'] : []), ...(arg('hiveop-control-bar') === '1' ? ['control-bar'] : [])]),
     localCheckout: (repo: string) => ipcRenderer.invoke('hiveop:local-checkout', repo),
     // Pair this app window with this Mac: no prompt (main checks the sender and origin).
     approveOwnPairing: (keyId: string, code: string) => ipcRenderer.invoke('hiveop:approve-own-pairing', { keyId, code }) as Promise<boolean>,
+    // Main window: open the floating Control bar (main accepts it only from the main window).
+    openControlBar: () => ipcRenderer.send('hiveop:bar-open'),
+    // A Mac task is starting from this window: step out of the way (main checks the sender).
+    hideForTask: () => ipcRenderer.send('hiveop:hide-for-task'),
     ...(arg('hiveop-control-bar') === '1'
       ? { controlBar: Object.freeze({ resize: (h: number) => ipcRenderer.send('hiveop:bar-resize', h), hide: () => ipcRenderer.send('hiveop:bar-hide') }) }
       : {}),

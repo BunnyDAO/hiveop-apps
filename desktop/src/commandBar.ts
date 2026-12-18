@@ -8,7 +8,13 @@ import { BrowserWindow, globalShortcut, screen } from 'electron';
 import path from 'node:path';
 import { decide } from './navPolicy';
 
-export const BAR_ACCELERATOR = 'Alt+Shift+H';
+/** ⌥Space first (two keys, owner 2026-12-18: three was too many); ⌥⇧H only if another app owns ⌥Space. */
+export const BAR_ACCELERATORS = ['Alt+Space', 'Alt+Shift+H'] as const;
+/** The first accelerator `register` accepts, or null. Pure over the register function. */
+export function pickAccelerator(register: (acc: string) => boolean): string | null {
+  for (const acc of BAR_ACCELERATORS) if (register(acc)) return acc;
+  return null;
+}
 export const BAR_WIDTH = 600;
 /** One slim line (Spotlight-like); the page asks for more only while a task is shown. */
 export const BAR_HEIGHT = 60;
@@ -39,8 +45,9 @@ export function barHeight(asked: unknown): number | null {
   return n === null ? null : Math.min(BAR_MAX_HEIGHT, Math.max(BAR_HEIGHT, n));
 }
 
-export function createCommandBar(deps: BarDeps): { install(): boolean; toggle(): void; dispose(): void; owns(wc: Electron.WebContents): boolean; resize(h: unknown): void; hide(): void } {
+export function createCommandBar(deps: BarDeps): { install(): string | null; toggle(): void; dispose(): void; owns(wc: Electron.WebContents): boolean; resize(h: unknown): void; hide(): void } {
   let w: BrowserWindow | null = null;
+  let bound: string | null = null;
 
   function make(): BrowserWindow {
     const bar = new BrowserWindow({
@@ -113,13 +120,13 @@ export function createCommandBar(deps: BarDeps): { install(): boolean; toggle():
       if (w && !w.isDestroyed()) w.hide();
     },
     install() {
-      const ok = globalShortcut.register(BAR_ACCELERATOR, toggle);
-      deps.log(ok ? `control bar on ${BAR_ACCELERATOR}` : `control bar: ${BAR_ACCELERATOR} is taken by another app`);
-      return ok;
+      bound = pickAccelerator((acc) => globalShortcut.register(acc, toggle));
+      deps.log(bound ? `control bar on ${bound}` : `control bar: ${BAR_ACCELERATORS.join(' and ')} are taken by other apps`);
+      return bound;
     },
     toggle,
     dispose() {
-      globalShortcut.unregister(BAR_ACCELERATOR);
+      if (bound) globalShortcut.unregister(bound);
       if (w && !w.isDestroyed()) w.destroy();
       w = null;
     },

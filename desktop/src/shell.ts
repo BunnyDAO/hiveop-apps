@@ -58,10 +58,12 @@ export function setUpdateState(s: UpdateState): void {
 
 /** ryc — opens "Devices that can reach this Mac" (devicesUi.ts). */
 let openDevices: (() => void) | null = null;
-/** The floating "Control this Mac" bar (⌥⇧H), when the app installed one. */
+/** The floating "Control this Mac" bar (⌥Space, else ⌥⇧H), when the app installed one. */
 let openControlBar: (() => void) | null = null;
-export function setControlBarAction(fn: () => void): void {
+let controlBarAccelerator: string | null = null;
+export function setControlBarAction(fn: () => void, accelerator: string | null = null): void {
   openControlBar = fn;
+  controlBarAccelerator = accelerator;
   if (tray) tray.setContextMenu(buildMenu(loadPrefs()));
 }
 
@@ -178,7 +180,7 @@ function buildMenu(prefs: Prefs): Menu {
     : [];
   return Menu.buildFromTemplate([
     { label: 'Open HiveOp', click: () => showMainWindow() },
-    ...(openControlBar ? [{ label: 'Control this Mac', accelerator: 'Alt+Shift+H', click: () => openControlBar?.() }] : []),
+    ...(openControlBar ? [{ label: 'Control this Mac', ...(controlBarAccelerator ? { accelerator: controlBarAccelerator } : {}), click: () => openControlBar?.() }] : []),
     { type: 'separator' },
     ...updRow,
     { label: bridgeStatusLine(trayBridge.state), enabled: false },

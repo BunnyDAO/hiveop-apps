@@ -110,8 +110,18 @@ enum AXWalk {
 /// An app's windows and raising one (owner 2026-12-18: "open regular chrome" when
 /// incognito and two profiles are open in one Chrome).
 enum AXWindows {
+    /// By bundle id, or "pid:N" for an app with no bundle id (a dev build run from its folder,
+    /// like "Vesper": live 2026-12-19). Apps that have a bundle id are reached only by it.
+    static func app(_ key: String) -> NSRunningApplication? {
+        if key.hasPrefix("pid:"), let pid = pid_t(key.dropFirst(4)), pid > 0 {
+            guard let a = NSRunningApplication(processIdentifier: pid), a.bundleIdentifier == nil, a.activationPolicy == .regular else { return nil }
+            return a
+        }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: key).first
+    }
+
     static func list(bundle: String) -> [AppWindow]? {
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { return nil }
+        guard let app = app(bundle) else { return nil }
         let el = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(el, 0.2)
         var ref: CFTypeRef?
@@ -131,7 +141,7 @@ enum AXWindows {
     }
 
     static func raise(bundle: String, index: Int) -> Bool {
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { return false }
+        guard let app = app(bundle) else { return false }
         let el = AXUIElementCreateApplication(app.processIdentifier)
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, kAXWindowsAttribute as CFString, &ref) == .success, let wins = ref as? [AXUIElement], index < wins.count else { return false }
@@ -139,6 +149,9 @@ enum AXWindows {
         AXUIElementSetAttributeValue(w, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
         AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+        // A background helper's activate() can be refused (macOS 14 cooperative activation): the
+        // app's own frontmost attribute, through Accessibility, is not.
+        AXUIElementSetAttributeValue(el, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         app.activate()
         return true
     }

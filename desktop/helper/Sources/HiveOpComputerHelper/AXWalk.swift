@@ -21,8 +21,18 @@ enum AXWalk {
         var n: UInt32 = 0
         guard CGGetDisplaysWithRect(r, 8, &ids, &n) == .success, n > 0 else { return r }
         var best = r, area: CGFloat = -1
+        // The usable part of each display: not under the menu bar or the Dock, where a click
+        // on a half-hidden item misses (a "first result" at the very bottom edge did).
+        let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         for d in ids.prefix(Int(n)) {
-            let cut = r.intersection(CGDisplayBounds(d))
+            var usable = CGDisplayBounds(d)
+            if let scr = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == d }) {
+                let v = scr.visibleFrame
+                usable = CGRect(x: v.minX, y: mainHeight - v.maxY, width: v.width, height: v.height)
+            }
+            // A hidden Dock wakes at the bottom edge and swallows a click there (2026-12-18).
+            usable.size.height -= 12
+            let cut = r.intersection(usable)
             if !cut.isNull, cut.width * cut.height > area { area = cut.width * cut.height; best = cut }
         }
         return best

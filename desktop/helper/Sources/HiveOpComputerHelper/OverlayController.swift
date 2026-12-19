@@ -58,7 +58,9 @@ final class OverlayController {
             // The panel covers the box plus a margin, and the label pill above it.
             let pad = CursorView.boxPad
             let mainHeight = NSScreen.screens.first?.frame.height ?? 0
-            let frame = CGRect(x: x - pad, y: mainHeight - (y + h) - pad, width: w + pad * 2, height: h + pad * 2 + CursorView.pillHeight + 4)
+            // Wide enough for the whole tag above a small box (it was clipped to "Boo").
+            let tag = label.map { NSAttributedString(string: $0, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).size().width + 14 + 8 } ?? 0
+            let frame = CGRect(x: x - pad, y: mainHeight - (y + h) - pad, width: max(w + pad * 2, ceil(tag) + pad), height: h + pad * 2 + CursorView.pillHeight + 4)
             ringAt = CGPoint(x: x + w, y: y + h)
             panel.setFrame(frame, display: true)
             ring.frame = CGRect(origin: .zero, size: frame.size)
@@ -235,6 +237,8 @@ final class BubbleController {
 }
 
 final class BubbleView: NSView {
+    /// Top-down, so wrapped lines run down from the first one (unflipped, only one line fit).
+    override var isFlipped: Bool { true }
     var text = "" { didSet { needsDisplay = true } }
     private var inset: CGFloat = 12
     private var attrs: [NSAttributedString.Key: Any] {

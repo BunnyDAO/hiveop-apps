@@ -15,9 +15,10 @@ export function pickAccelerator(register: (acc: string) => boolean): string | nu
   for (const acc of BAR_ACCELERATORS) if (register(acc)) return acc;
   return null;
 }
-export const BAR_WIDTH = 600;
+/** Skydive-small (owner 2026-12-18): one slim line. */
+export const BAR_WIDTH = 460;
 /** One slim line (Spotlight-like); the page asks for more only while a task is shown. */
-export const BAR_HEIGHT = 60;
+export const BAR_HEIGHT = 48;
 export const BAR_MAX_HEIGHT = 420;
 /** Gap below the menu bar. */
 const TOP_GAP = 12;
@@ -51,6 +52,9 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
 
   function make(): BrowserWindow {
     const bar = new BrowserWindow({
+      // A non-activating panel (owner 2026-12-18): you type into it while the app you
+      // were in stays the front app, so it never hides itself for a task and stays up.
+      type: 'panel',
       width: BAR_WIDTH,
       height: BAR_HEIGHT,
       show: false,
@@ -104,7 +108,7 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
     }
     const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     bar.setBounds(barBounds(at.workArea));
-    bar.show();
+    bar.showInactive();
     bar.focus();
   }
 
@@ -125,7 +129,7 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
       const bar = w;
       const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       if (!bar.isVisible()) bar.setBounds(barBounds(at.workArea));
-      bar.show();
+      bar.showInactive();
       bar.focus();
       const send = () => bar.webContents.send('hiveop:bar-voice', rest);
       if (bar.webContents.isLoading()) bar.webContents.once('did-finish-load', () => setTimeout(send, 400)); else send();

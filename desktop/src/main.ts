@@ -268,8 +268,12 @@ if (!app.requestSingleInstanceLock()) {
       // A Mac task started from HiveOp: hide HiveOp so the app you were in is in
       // front (the bridge stops a task while HiveOp is the front app).
       ipcMain.on('hiveop:hide-for-task', (e) => {
-        const own = (!!win && !win.isDestroyed() && e.sender === win.webContents) || bar.owns(e.sender);
+        const fromBar = bar.owns(e.sender);
+        const own = (!!win && !win.isDestroyed() && e.sender === win.webContents) || fromBar;
         if (!own) return;
+        // The bar is a non-activating panel: the app you were in is already in front, and
+        // the bar stays up on top while the task runs.
+        if (fromBar) return;
         bar.hide();
         app.hide();
         // The bar comes back without focus so the task's progress stays in view

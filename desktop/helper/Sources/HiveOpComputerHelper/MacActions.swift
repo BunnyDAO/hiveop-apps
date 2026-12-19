@@ -54,6 +54,7 @@ enum MacActions {
             for n in 1...count {
                 for t in [down, up] {
                     let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: cg)
+                    e?.flags = []
                     e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
                     e?.post(tap: .cghidEventTap)
                     try? await Task.sleep(nanoseconds: 12_000_000)
@@ -68,6 +69,8 @@ enum MacActions {
                 for u in units {
                     for down in [true, false] {
                         let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
+                        // Never inherit a modifier from the shortcut before (Cmd-L then "w" must not be Cmd-W).
+                        e?.flags = []
                         var one = u
                         e?.keyboardSetUnicodeString(stringLength: 1, unicodeString: &one)
                         e?.post(tap: .cghidEventTap)
@@ -81,6 +84,7 @@ enum MacActions {
                 let chunk = Array(units[i..<min(i + 16, units.count)])
                 for down in [true, false] {
                     let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
+                    e?.flags = []
                     chunk.withUnsafeBufferPointer { e?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: $0.baseAddress) }
                     e?.post(tap: .cghidEventTap)
                 }

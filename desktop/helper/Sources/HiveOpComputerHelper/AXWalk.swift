@@ -15,6 +15,19 @@ enum AXWalk {
         "company.thebrowser.Browser", "com.vivaldi.Vivaldi", "com.operasoftware.Opera", "org.chromium.Chromium",
     ]
 
+    /// The part of a window (global, top-left origin) that is on the display it mostly sits on.
+    static func onDisplay(_ r: CGRect) -> CGRect {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 8)
+        var n: UInt32 = 0
+        guard CGGetDisplaysWithRect(r, 8, &ids, &n) == .success, n > 0 else { return r }
+        var best = r, area: CGFloat = -1
+        for d in ids.prefix(Int(n)) {
+            let cut = r.intersection(CGDisplayBounds(d))
+            if !cut.isNull, cut.width * cut.height > area { area = cut.width * cut.height; best = cut }
+        }
+        return best
+    }
+
     static func snapshot(max: Int) -> AXSnapshot? {
         guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
         let app = AXUIElementCreateApplication(front.processIdentifier)
@@ -57,7 +70,9 @@ enum AXWalk {
             let showValue = ["field", "textarea", "search", "combo", "checkbox", "radio", "popup", "slider"].contains(kind)
             raw.append(AXItem(role: kind, label: label, value: showValue ? val : nil, x: p.x, y: p.y, w: s.width, h: s.height))
         }
-        let items = AXItem.compact(raw, within: wf.map { ($0.minX, $0.minY, $0.width, $0.height) }, max: max)
+        // A window can run past the screen's edge: only what is on the display can be clicked.
+        let seen = wf.map { onDisplay($0) }
+        let items = AXItem.compact(raw, within: seen.map { ($0.minX, $0.minY, $0.width, $0.height) }, max: max)
         return AXSnapshot(app: front.localizedName ?? "", bundle: bundle, items: items)
     }
 

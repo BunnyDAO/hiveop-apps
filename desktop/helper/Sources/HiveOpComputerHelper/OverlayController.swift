@@ -169,7 +169,7 @@ final class CursorView: NSView {
 /// focus, flips at screen edges, fades after its reading time.
 @MainActor
 final class BubbleController {
-    private static let maxWidth: CGFloat = 300
+    private static let maxWidth: CGFloat = 320
     private static let pad: CGFloat = 12
     private static let gap: CGFloat = 18
     private lazy var panel: NSPanel = makePanel()
@@ -248,14 +248,15 @@ final class BubbleView: NSView {
         return [.font: NSFont.systemFont(ofSize: 15, weight: .medium), .foregroundColor: NSColor.white, .paragraphStyle: para]
     }
 
-    /// The size for this text at most `maxWidth` wide (at most 4 lines are shown).
+    /// The size for this text: `maxWidth` wide, as tall as it needs (at most 10 lines).
     func fit(maxWidth: CGFloat, pad: CGFloat) -> CGSize {
         inset = pad
         let s = NSAttributedString(string: text, attributes: attrs)
-        let r = s.boundingRect(with: CGSize(width: maxWidth - pad * 2, height: 200), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let r = s.boundingRect(with: CGSize(width: maxWidth - pad * 2, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading])
         let lineH = (NSFont.systemFont(ofSize: 15, weight: .medium).ascender - NSFont.systemFont(ofSize: 15, weight: .medium).descender) + 2
-        let h = min(ceil(r.height), lineH * 4)
-        return CGSize(width: ceil(r.width) + pad * 2, height: h + pad * 2)
+        // Fixed width, taller as needed (owner 2026-12-18: text was cut off): up to 10 lines.
+        let h = min(ceil(r.height), lineH * 10)
+        return CGSize(width: maxWidth, height: h + pad * 2)
     }
 
     override func draw(_ dirty: NSRect) {

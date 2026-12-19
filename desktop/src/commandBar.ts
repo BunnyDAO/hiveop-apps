@@ -16,9 +16,9 @@ export function pickAccelerator(register: (acc: string) => boolean): string | nu
   return null;
 }
 /** Skydive-small (owner 2026-12-18): one slim line. */
-export const BAR_WIDTH = 460;
+export const BAR_WIDTH = 340;
 /** One slim line (Spotlight-like); the page asks for more only while a task is shown. */
-export const BAR_HEIGHT = 48;
+export const BAR_HEIGHT = 36;
 export const BAR_MAX_HEIGHT = 420;
 /** Gap below the menu bar. */
 const TOP_GAP = 12;
@@ -78,7 +78,8 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
         additionalArguments: [`--hiveop-site-origin=${deps.siteOrigin}`, '--hiveop-control-bar=1'],
       },
     });
-    bar.setAlwaysOnTop(true, 'floating');
+    // Above HiveOp's own overlay (boxes, notes), so pointing never covers where you type.
+    bar.setAlwaysOnTop(true, 'screen-saver');
     bar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     const wc = bar.webContents;
     // The bar never navigates away from /bar, and opens nothing.

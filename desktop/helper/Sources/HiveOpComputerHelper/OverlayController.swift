@@ -12,6 +12,27 @@ final class OverlayController {
     private let bubble = BubbleController()
     /// Where the ring is (CoreGraphics), so a message sits next to it.
     private var ringAt: CGPoint?
+    /// A box points into one app's window (owner 2026-12-18: it stayed up after alt-tab):
+    /// it goes when that app is no longer in front, or after a few seconds.
+    private var boxGen = 0
+    private var switchWatch: NSObjectProtocol?
+    static let boxSeconds: Double = 8
+
+    private func dropBox() {
+        guard ring.box != nil else { return }
+        boxGen += 1
+        ring.box = nil
+        ringAt = nil
+        panel.orderOut(nil)
+        bubble.hide()
+    }
+
+    private func watchSwitches() {
+        guard switchWatch == nil else { return }
+        switchWatch = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dropBox() }
+        }
+    }
 
     func apply(_ c: OverlayCommand) {
         switch c {
@@ -41,7 +62,14 @@ final class OverlayController {
             ringAt = CGPoint(x: x + w, y: y + h)
             panel.setFrame(frame, display: true)
             ring.frame = CGRect(origin: .zero, size: frame.size)
+            panel.alphaValue = 1
             panel.orderFrontRegardless()
+            watchSwitches()
+            boxGen += 1
+            let gen = boxGen
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.boxSeconds) { [weak self] in
+                MainActor.assumeIsolated { if let self, self.boxGen == gen { self.dropBox() } }
+            }
         }
     }
 

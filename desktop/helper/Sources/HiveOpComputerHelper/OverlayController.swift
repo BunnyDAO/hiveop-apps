@@ -9,10 +9,19 @@ final class OverlayController {
     private let size = CGSize(width: 220, height: 64)
     private lazy var panel: NSPanel = makePanel()
     private let ring = CursorView(frame: .zero)
+    private let bubble = BubbleController()
+    /// Where the ring is (CoreGraphics), so a message sits next to it.
+    private var ringAt: CGPoint?
 
     func apply(_ c: OverlayCommand) {
         switch c {
+        case let .say(text, x, y, seconds):
+            let at = x.flatMap { x in y.map { CGPoint(x: x, y: $0) } } ?? (panel.isVisible ? ringAt : nil)
+            bubble.say(text, near: at, seconds: seconds)
+        case .unsay:
+            bubble.hide()
         case .hide:
+            ringAt = nil
             panel.orderOut(nil)
         case let .show(x, y, label):
             ring.box = nil
@@ -29,6 +38,7 @@ final class OverlayController {
             let pad = CursorView.boxPad
             let mainHeight = NSScreen.screens.first?.frame.height ?? 0
             let frame = CGRect(x: x - pad, y: mainHeight - (y + h) - pad, width: w + pad * 2, height: h + pad * 2 + CursorView.pillHeight + 4)
+            ringAt = CGPoint(x: x + w, y: y + h)
             panel.setFrame(frame, display: true)
             ring.frame = CGRect(origin: .zero, size: frame.size)
             panel.orderFrontRegardless()
@@ -37,6 +47,7 @@ final class OverlayController {
 
     /// CoreGraphics (top-left of the main display) → Cocoa (bottom-left).
     private func place(x: Double, y: Double, animate: Bool) {
+        ringAt = CGPoint(x: x, y: y)
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         let origin = CGPoint(x: x - CursorView.ringRadius - 4, y: mainHeight - y - size.height + CursorView.ringRadius + 4)
         let frame = CGRect(origin: origin, size: size)
@@ -120,5 +131,107 @@ final class CursorView: NSView {
         accent.setFill()
         NSBezierPath(roundedRect: pill, xRadius: 10, yRadius: 10).fill()
         text.draw(with: CGRect(x: pill.minX + 7, y: pill.minY + 3, width: tw, height: 16), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin])
+    }
+}
+
+/// The message bubble (owner 2026-12-18, as Skydive does): black, rounded,
+/// white text, next to the HiveOp cursor or the pointer; click-through, never
+/// focus, flips at screen edges, fades after its reading time.
+@MainActor
+final class BubbleController {
+    private static let maxWidth: CGFloat = 300
+    private static let pad: CGFloat = 12
+    private static let gap: CGFloat = 18
+    private lazy var panel: NSPanel = makePanel()
+    private let view = BubbleView(frame: .zero)
+    private var generation = 0
+
+    func say(_ text: String, near at: CGPoint?, seconds: Double) {
+        generation += 1
+        let mine = generation
+        view.text = text
+        let size = view.fit(maxWidth: Self.maxWidth, pad: Self.pad)
+        // Anchor in Cocoa coordinates: the given CoreGraphics point, else the pointer.
+        let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+        let anchor = at.map { CGPoint(x: $0.x, y: mainHeight - $0.y) } ?? NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(anchor) }) ?? NSScreen.main ?? NSScreen.screens.first
+        let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        // Below-right of the anchor; flip left / above at the edges.
+        var x = anchor.x + Self.gap
+        var y = anchor.y - Self.gap - size.height
+        if x + size.width > vis.maxX - 8 { x = anchor.x - Self.gap - size.width }
+        if y < vis.minY + 8 { y = anchor.y + Self.gap }
+        x = min(max(x, vis.minX + 8), vis.maxX - size.width - 8)
+        y = min(max(y, vis.minY + 8), vis.maxY - size.height - 8)
+        panel.setFrame(CGRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        view.frame = CGRect(origin: .zero, size: size)
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !panel.isVisible {
+            panel.alphaValue = reduce ? 1 : 0
+            panel.orderFrontRegardless()
+            if !reduce { NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 } }
+        } else {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == mine else { return }
+                self.hide()
+            }
+        }
+    }
+
+    func hide() {
+        generation += 1
+        guard panel.isVisible else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { panel.orderOut(nil); return }
+        let p = panel
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; p.animator().alphaValue = 0 }, completionHandler: {
+            MainActor.assumeIsolated { if p.alphaValue < 0.05 { p.orderOut(nil) } }
+        })
+    }
+
+    private func makePanel() -> NSPanel {
+        let p = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.ignoresMouseEvents = true
+        p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow)))
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        p.isReleasedWhenClosed = false
+        p.contentView = view
+        return p
+    }
+}
+
+final class BubbleView: NSView {
+    var text = "" { didSet { needsDisplay = true } }
+    private var inset: CGFloat = 12
+    private var attrs: [NSAttributedString.Key: Any] {
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byWordWrapping
+        para.lineSpacing = 2
+        return [.font: NSFont.systemFont(ofSize: 15, weight: .medium), .foregroundColor: NSColor.white, .paragraphStyle: para]
+    }
+
+    /// The size for this text at most `maxWidth` wide (at most 4 lines are shown).
+    func fit(maxWidth: CGFloat, pad: CGFloat) -> CGSize {
+        inset = pad
+        let s = NSAttributedString(string: text, attributes: attrs)
+        let r = s.boundingRect(with: CGSize(width: maxWidth - pad * 2, height: 200), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let lineH = (NSFont.systemFont(ofSize: 15, weight: .medium).ascender - NSFont.systemFont(ofSize: 15, weight: .medium).descender) + 2
+        let h = min(ceil(r.height), lineH * 4)
+        return CGSize(width: ceil(r.width) + pad * 2, height: h + pad * 2)
+    }
+
+    override func draw(_ dirty: NSRect) {
+        NSColor(white: 0, alpha: 0.9).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
+        NSAttributedString(string: text, attributes: attrs).draw(
+            with: bounds.insetBy(dx: inset, dy: inset),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        )
     }
 }

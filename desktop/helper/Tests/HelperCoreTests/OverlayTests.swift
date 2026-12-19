@@ -63,4 +63,14 @@ func send(_ line: String, _ sys: OverlayRecorder) async -> [String: Any] {
     @Test func theAccentIsHiveOpCyan() {
         #expect(Brand.accentHex == 0x00D4FF)
     }
+
+    @Test func sayParsesTextAnchorAndReadingTime() {
+        #expect(OverlayCommand.parse(["action": "say", "text": "  Done.  "]) == .say(text: "Done.", x: nil, y: nil, seconds: 2.5))
+        #expect(OverlayCommand.parse(["action": "say", "text": "Say next for the rest", "x": 100, "y": 200, "seconds": 4]) == .say(text: "Say next for the rest", x: 100, y: 200, seconds: 4))
+        #expect(OverlayCommand.parse(["action": "say", "text": "   "]) == nil)
+        #expect(OverlayCommand.parse(["action": "say", "text": "hi", "x": "1", "y": 2]) == nil)
+        #expect(OverlayCommand.parse(["action": "say", "text": "hi", "seconds": 999]) == .say(text: "hi", x: nil, y: nil, seconds: 30))
+        #expect(OverlayCommand.parse(["action": "unsay"]) == .unsay)
+        if case let .say(t, _, _, _)? = OverlayCommand.parse(["action": "say", "text": String(repeating: "a", count: 500)]) { #expect(t.count == 240) } else { Issue.record("no say") }
+    }
 }

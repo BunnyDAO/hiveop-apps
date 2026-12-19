@@ -99,6 +99,21 @@ if (window.top === window && isSiteOrigin(window.location.origin, arg('hiveop-si
             ipcRenderer.on('hiveop:bar-voice', fn);
             return () => { ipcRenderer.removeListener('hiveop:bar-voice', fn); };
           },
+          // One spoken command heard on this Mac (no upload): partial words, then the final words.
+          listen: (cb: (ev: { partial?: string; final?: string; error?: string }) => void) => {
+            const fn = (_e: unknown, ev: unknown) => {
+              const o = (ev && typeof ev === 'object' ? ev : {}) as { partial?: unknown; final?: unknown; error?: unknown };
+              if (typeof o.partial === 'string') cb({ partial: o.partial });
+              else if (typeof o.final === 'string') { ipcRenderer.removeListener('hiveop:bar-heard', fn); cb({ final: o.final }); }
+              else if (typeof o.error === 'string') { ipcRenderer.removeListener('hiveop:bar-heard', fn); cb({ error: o.error }); }
+            };
+            ipcRenderer.on('hiveop:bar-heard', fn);
+            ipcRenderer.send('hiveop:bar-listen');
+            return {
+              stop: () => ipcRenderer.send('hiveop:bar-listen-stop'),
+              cancel: () => { ipcRenderer.removeListener('hiveop:bar-heard', fn); ipcRenderer.send('hiveop:bar-listen-stop'); },
+            };
+          },
         }) }
       : {}),
   }));

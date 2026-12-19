@@ -14,13 +14,32 @@ public enum OverlayCommand: Equatable, Sendable {
     case box(x: Double, y: Double, w: Double, h: Double, label: String?)
     case move(x: Double, y: Double)
     case hide
+    /// A short message on the screen, next to the HiveOp cursor or a target
+    /// (owner 2026-12-18: "the text on the page to talk to me"). Anchored at
+    /// (x, y) when given, else at the pointer. Stays `seconds`, or until the
+    /// next message / `unsay`. Not removed by `hide` (a finished task's last
+    /// words stay readable while the cursor goes away).
+    case say(text: String, x: Double?, y: Double?, seconds: Double)
+    case unsay
 
     static let maxLabel = 80
+    static let maxSay = 240
     static let bound = 20_000.0
 
     public static func parse(_ o: [String: Any]) -> OverlayCommand? {
         switch o["action"] as? String {
         case "hide": return .hide
+        case "unsay": return .unsay
+        case "say":
+            guard let raw = o["text"] as? String else { return nil }
+            let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxSay))
+            guard !text.isEmpty else { return nil }
+            let at = (o["x"] == nil && o["y"] == nil) ? nil : point(o)
+            if (o["x"] != nil || o["y"] != nil) && at == nil { return nil }
+            let words = Double(text.split(whereSeparator: { $0 == " " }).count)
+            var secs = max(2.5, words * 0.3 + 1.0)
+            if let n = o["seconds"] as? NSNumber, !(o["seconds"] is String), n.doubleValue.isFinite { secs = n.doubleValue }
+            return .say(text: text, x: at?.0, y: at?.1, seconds: min(max(secs, 0.5), 30))
         case "show":
             guard let (x, y) = point(o) else { return nil }
             let label = (o["label"] as? String).map { String($0.prefix(maxLabel)) }

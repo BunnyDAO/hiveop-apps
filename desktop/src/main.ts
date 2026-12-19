@@ -15,7 +15,7 @@ import { createBridgeHost } from './bridgeHost';
 import { windowChrome } from './windowChrome';
 import { installDevicesUi } from './devicesUi';
 import { checkMedia, requestMedia, type MediaAccessDeps } from './mediaAccess';
-import { createWakeListener, listenerPath } from './wakeListener';
+import { createWakeListener, listenerPath, listenOnce } from './wakeListener';
 import { createComputerHelperHost, helperSocketEnv, helperSocketPath } from './computerHelperHost';
 import { parseGrants, type Grants } from './computerMenu';
 import { isGrantName } from './computerGrantsApi';
@@ -285,6 +285,28 @@ if (!app.requestSingleInstanceLock()) {
       });
       ipcMain.on('hiveop:bar-hide', (e) => {
         if (bar.owns(e.sender)) bar.hide();
+      });
+      // The bar's mic (owner 2026-12-18 "<1 sec"): one command heard on this Mac, no upload.
+      let hearing: ReturnType<typeof listenOnce> | null = null;
+      const listenerBin = listenerPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot: app.getAppPath() });
+      ipcMain.on('hiveop:bar-listen', (e) => {
+        if (!bar.owns(e.sender)) return;
+        hearing?.stop();
+        const to = e.sender;
+        const h = listenOnce({
+          bin: listenerBin,
+          onPartial: (text) => { if (!to.isDestroyed()) to.send('hiveop:bar-heard', { partial: text }); },
+          log: (m) => console.log(`[bar] ${m}`),
+        });
+        hearing = h;
+        void h.done.then((r) => {
+          if (hearing === h) hearing = null;
+          if (to.isDestroyed()) return;
+          to.send('hiveop:bar-heard', r.ok ? { final: r.text } : { error: r.reason });
+        });
+      });
+      ipcMain.on('hiveop:bar-listen-stop', (e) => {
+        if (bar.owns(e.sender)) hearing?.stop();
       });
     }
   });

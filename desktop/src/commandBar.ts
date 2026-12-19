@@ -40,6 +40,12 @@ export function barUrl(siteOrigin: string): string {
   return `${siteOrigin.replace(/\/$/, '')}/bar`;
 }
 
+/** Whether a URL is the bar's own page (any query or hash). Pure. */
+export function onBarPage(url: string, siteOrigin: string): boolean {
+  const base = barUrl(siteOrigin);
+  return url === base || url.startsWith(`${base}?`) || url.startsWith(`${base}#`) || url.startsWith(`${base}/`);
+}
+
 /** The height the page asked for, clamped. Pure. */
 export function barHeight(asked: unknown): number | null {
   const n = typeof asked === 'number' && Number.isFinite(asked) ? Math.round(asked) : null;
@@ -87,6 +93,13 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
     wc.on('will-navigate', (e, url) => {
       if (decide(url, { siteOrigin: deps.siteOrigin }) !== 'in-window' || !url.startsWith(barUrl(deps.siteOrigin))) e.preventDefault();
     });
+    // In-page route changes slip past will-navigate (owner 2026-12-18: the bar showed the
+    // app's phone layout): anything that is not /bar goes straight back to /bar.
+    const back = (_e: unknown, url: string): void => {
+      if (!onBarPage(url, deps.siteOrigin)) void wc.loadURL(barUrl(deps.siteOrigin));
+    };
+    wc.on('did-navigate-in-page', back);
+    wc.on('did-navigate', back);
     wc.on('before-input-event', (e, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape') {
         e.preventDefault();
@@ -111,6 +124,13 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
     bar.setBounds(barBounds(at.workArea));
     bar.showInactive();
     bar.focus();
+    focusInput(bar);
+  }
+
+  /** Typing goes into the bar's box, never to the page's own shortcuts. */
+  function focusInput(bar: BrowserWindow): void {
+    if (bar.webContents.isLoading()) return;
+    void bar.webContents.executeJavaScript("document.querySelector('textarea')?.focus()", false).catch(() => undefined);
   }
 
   return {
@@ -132,6 +152,7 @@ export function createCommandBar(deps: BarDeps): { install(): string | null; tog
       if (!bar.isVisible()) bar.setBounds(barBounds(at.workArea));
       bar.showInactive();
       bar.focus();
+      focusInput(bar);
       const send = () => bar.webContents.send('hiveop:bar-voice', rest);
       if (bar.webContents.isLoading()) bar.webContents.once('did-finish-load', () => setTimeout(send, 400)); else send();
     },

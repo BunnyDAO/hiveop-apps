@@ -248,23 +248,31 @@ final class BubbleView: NSView {
         return [.font: NSFont.systemFont(ofSize: 15, weight: .medium), .foregroundColor: NSColor.white, .paragraphStyle: para]
     }
 
+    // One layout measures and draws, so the box is always as tall as the lines drawn
+    // (owner 2026-12-18: text was cut off with room to spare).
+    private let storage = NSTextStorage()
+    private let layout = NSLayoutManager()
+    private let container = NSTextContainer(size: .zero)
+    private var wired = false
+
     /// The size for this text: `maxWidth` wide, as tall as it needs (at most 10 lines).
     func fit(maxWidth: CGFloat, pad: CGFloat) -> CGSize {
         inset = pad
-        let s = NSAttributedString(string: text, attributes: attrs)
-        let r = s.boundingRect(with: CGSize(width: maxWidth - pad * 2, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading])
-        let lineH = (NSFont.systemFont(ofSize: 15, weight: .medium).ascender - NSFont.systemFont(ofSize: 15, weight: .medium).descender) + 2
-        // Fixed width, taller as needed (owner 2026-12-18: text was cut off): up to 10 lines.
-        let h = min(ceil(r.height), lineH * 10)
+        if !wired { layout.addTextContainer(container); storage.addLayoutManager(layout); container.lineFragmentPadding = 0; wired = true }
+        container.size = CGSize(width: maxWidth - pad * 2, height: .greatestFiniteMagnitude)
+        container.maximumNumberOfLines = 10
+        container.lineBreakMode = .byTruncatingTail
+        storage.setAttributedString(NSAttributedString(string: text, attributes: attrs))
+        layout.ensureLayout(for: container)
+        let h = ceil(layout.usedRect(for: container).height)
         return CGSize(width: maxWidth, height: h + pad * 2)
     }
 
     override func draw(_ dirty: NSRect) {
-        NSColor(white: 0, alpha: 0.9).setFill()
+        NSColor(white: 0.04, alpha: 0.97).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
-        NSAttributedString(string: text, attributes: attrs).draw(
-            with: bounds.insetBy(dx: inset, dy: inset),
-            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
-        )
+        guard wired else { return }
+        let glyphs = layout.glyphRange(for: container)
+        layout.drawGlyphs(forGlyphRange: glyphs, at: CGPoint(x: inset, y: inset))
     }
 }

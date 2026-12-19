@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ BrowserWindow: class {}, globalShortcut: {}, screen: {} }));
-import { barBounds, barHeight, barUrl, pickAccelerator } from './commandBar';
+import { barBounds, barHeight, barUrl, onBarPage, pickAccelerator } from './commandBar';
 
 describe('control bar placement', () => {
   it('centres near the top of the display under the pointer', () => {
@@ -33,5 +33,15 @@ describe('control bar shortcut', () => {
   it('falls back to ⌥⇧H when another app owns ⌥Space, else none', () => {
     expect(pickAccelerator((a) => a !== 'Alt+Space')).toBe('Alt+Shift+H');
     expect(pickAccelerator(() => false)).toBeNull();
+  });
+});
+
+describe('onBarPage (2026-12-18)', () => {
+  it('is only the bar page', () => {
+    expect(onBarPage('https://app.hiveop.io/bar', 'https://app.hiveop.io')).toBe(true);
+    expect(onBarPage('https://app.hiveop.io/bar?x=1', 'https://app.hiveop.io')).toBe(true);
+    expect(onBarPage('https://app.hiveop.io/', 'https://app.hiveop.io')).toBe(false);
+    expect(onBarPage('https://app.hiveop.io/people', 'https://app.hiveop.io')).toBe(false);
+    expect(onBarPage('https://app.hiveop.io/barn', 'https://app.hiveop.io')).toBe(false);
   });
 });

@@ -28,6 +28,9 @@ struct MacSystem: HelperSystem {
     }
     func actState(for c: ActCommand) async -> ActState { await MacActions.state(for: c) }
     func perform(_ c: ActCommand) async { await MacActions.perform(c) }
+    func axSnapshot(max: Int) async -> AXSnapshot? { AXWalk.snapshot(max: max) }
+    func appWindows(bundle: String) async -> [AppWindow]? { AXWindows.list(bundle: bundle) }
+    func raiseWindow(bundle: String, index: Int) async -> Bool { await MainActor.run { AXWindows.raise(bundle: bundle, index: index) } }
 
     func screenGranted() -> Bool { CGPreflightScreenCaptureAccess() }
     func accessibilityGranted() -> Bool { AXIsProcessTrusted() }

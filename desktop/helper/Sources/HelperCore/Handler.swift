@@ -19,6 +19,12 @@ public protocol HelperSystem: Sendable {
     func actState(for c: ActCommand) async -> ActState
     /// cch-03: post the event. Called only after ActGuard said go.
     func perform(_ c: ActCommand) async
+    /// The front window's accessibility items (nil: none / unavailable).
+    func axSnapshot(max: Int) async -> AXSnapshot?
+    /// An app's windows (nil: not running / unavailable).
+    func appWindows(bundle: String) async -> [AppWindow]?
+    /// Bring one of an app's windows to the front, focused.
+    func raiseWindow(bundle: String, index: Int) async -> Bool
 }
 
 extension HelperSystem {
@@ -32,6 +38,9 @@ extension HelperSystem {
         ActState(accessibility: false, locked: true, secureInput: false, frontBundle: nil, targetBundle: nil)
     }
     public func perform(_ c: ActCommand) async {}
+    public func axSnapshot(max: Int) async -> AXSnapshot? { nil }
+    public func appWindows(bundle: String) async -> [AppWindow]? { nil }
+    public func raiseWindow(bundle: String, index: Int) async -> Bool { false }
 }
 
 /// The two macOS grants HiveOp ever asks for (ADR-0062).
@@ -109,6 +118,22 @@ public struct Handler: Sendable {
             } else {
                 out = ["ok": false, "reason": "bad-request"]
             }
+        case "ax":
+            guard system.accessibilityGranted() else { out = ["ok": false, "reason": "not-granted"]; break }
+            let max = min(Swift.max((obj["max"] as? Int) ?? 150, 1), 300)
+            if let snap = await system.axSnapshot(max: max) {
+                out = ["ok": true, "app": snap.app, "bundle": snap.bundle, "items": snap.items.map(\.json)]
+            } else {
+                out = ["ok": false, "reason": "unavailable"]
+            }
+        case "windows":
+            guard system.accessibilityGranted() else { out = ["ok": false, "reason": "not-granted"]; break }
+            guard let b = obj["bundle"] as? String, !b.isEmpty, b.count <= 200 else { out = ["ok": false, "reason": "bad-request"]; break }
+            if let ws = await system.appWindows(bundle: b) { out = ["ok": true, "windows": ws.map(\.json)] } else { out = ["ok": false, "reason": "unavailable"] }
+        case "raise":
+            guard system.accessibilityGranted() else { out = ["ok": false, "reason": "not-granted"]; break }
+            guard let b = obj["bundle"] as? String, !b.isEmpty, b.count <= 200, let i = obj["i"] as? Int, i >= 0, i < 100 else { out = ["ok": false, "reason": "bad-request"]; break }
+            out = await system.raiseWindow(bundle: b, index: i) ? ["ok": true] : ["ok": false, "reason": "unavailable"]
         case "overlay":
             if let c = OverlayCommand.parse(obj) {
                 await system.overlay(c)
